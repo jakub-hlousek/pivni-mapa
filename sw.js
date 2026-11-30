@@ -1,5 +1,5 @@
 // Pivní mapa – service worker: rychlé načtení a provoz bez signálu.
-const VERSION = 'pm-28';
+const VERSION = 'pm-29';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const TILES = 'pm-tiles'; // mapové dlaždice přežívají aktualizace aplikace
@@ -8,9 +8,9 @@ const MAX_TILES = 800;
 const PRECACHE = [
   './',
   'index.html',
-  'styles.css?v=21',
-  'app.js?v=24',
-  'store.js?v=14',
+  'styles.css?v=22',
+  'app.js?v=25',
+  'store.js?v=15',
   'firebase-config.js?v=5',
   'manifest.webmanifest',
   'icon.svg',

@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=14';
+import { createStore, isDemo } from './store.js?v=15';
 
 /* =========================================================
    Nastavení
@@ -676,7 +676,8 @@ function renderInspector(swap) {
   body.innerHTML = `<div class="insp${same ? '' : ' swap'}">
     <div class="d-kicker">${[esc(p.type), priceHtml(p), fmtDist(d)].filter(Boolean).join('<span class="sep">·</span>')}</div>
     <h2 class="insp__title">${esc(p.name)}</h2>
-    ${(state.photos?.[p.id] || []).length ? `<div class="insp__photos">${state.photos[p.id].slice(0, 3).filter(x => safePhoto(x.thumb)).map(x => `<button data-photo-open="${esc(x.id)}" aria-label="Zvětšit fotku"><img src="${esc(x.thumb)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
+    ${heroHtml(p, true)}
+    ${!entrancePhoto(p.id) && (state.photos?.[p.id] || []).length ? `<div class="insp__photos">${state.photos[p.id].slice(0, 3).filter(x => safePhoto(x.thumb)).map(x => `<button data-photo-open="${esc(x.id)}" aria-label="Zvětšit fotku"><img src="${esc(x.thumb)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
     ${verdictHtml(p)}
     ${(p.taps || []).length ? `<div class="taps taps--sm">${p.taps.map(tapHtml).join('')}</div>` : '<p class="fine">Ceny zatím nikdo nezapsal.</p>'}
     <div class="section__head" style="margin-top:18px"><span class="label">Ohodnoť to</span><span class="muted">${r?.length ? r.length + '× hodnoceno' : 'buď první'}</span></div>
@@ -1209,6 +1210,7 @@ function renderDetail() {
   host.dataset.id = p.id;
 
   host.innerHTML = `<article class="d" data-id="${esc(p.id)}"${samePub ? ' style="animation:none"' : ''}>
+    ${heroHtml(p)}
     <div class="d-kicker">${kicker.join('<span class="sep">·</span>')}</div>
     <h1 class="d-title">${esc(p.name)}</h1>
     ${p.tags?.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -2248,18 +2250,46 @@ function photosHtml(p) {
   </div>`;
 }
 
+// Fotka vchodu: nejnovější fotka označená jako vchod (ukazuje se velká nahoře v detailu).
+const entrancePhoto = pubId => (state.photos?.[pubId] || []).filter(x => x.kind === 'vchod' && safePhoto(x.thumb)).at(-1);
+function heroHtml(p, compact) {
+  const e = entrancePhoto(p.id);
+  if (e) {
+    return `<figure class="hero${compact ? ' hero--sm' : ''}">
+      <button class="hero__img" data-photo-open="${esc(e.id)}" aria-label="Zvětšit fotku vchodu"><img src="${esc(e.thumb)}" alt="Vchod: ${esc(p.name)}"></button>
+      <figcaption><span>🚪 Vchod · ${esc(nameOf(e.by))} · ${ago(e.at)}</span>${compact ? '' : `<label class="hero__redo"><input type="file" accept="image/*" capture="environment" data-photo-add="${esc(p.id)}" data-kind="vchod" hidden>Vyfotit znovu</label>`}</figcaption>
+    </figure>`;
+  }
+  if (compact) return '';
+  return `<div class="hero hero--empty">
+    <div class="hero__empty">
+      <span class="hero__door">🚪</span>
+      <b>Jak vypadá vchod?</b>
+      <small>Ať to kámoš najde i po třetím pivu.</small>
+      <div class="hero__btns">
+        <label class="btn btn--sm"><input type="file" accept="image/*" capture="environment" data-photo-add="${esc(p.id)}" data-kind="vchod" hidden>📷 Vyfotit vchod</label>
+        <a class="btn btn--ghost btn--sm" href="${streetView(p)}" target="_blank" rel="noopener">Street View ↗</a>
+      </div>
+    </div>
+  </div>`;
+}
+
 async function addPubPhoto(input) {
   const file = input.files?.[0];
   const pubId = input.dataset.photoAdd;
+  const kind = input.dataset.kind === 'vchod' ? 'vchod' : undefined;
   input.value = '';
   if (!file || !pubId) return;
-  const label = input.closest('.gallery__add');
+  const label = input.closest('.gallery__add, .hero, label');
   label?.classList.add('busy');
   try {
-    const [thumb, full] = await Promise.all([compressImage(file, 420, 45000), compressImage(file, 1400, 380000)]);
-    await store.addPhoto(pubId, { thumb, full, by: state.user.uid, at: Date.now() });
+    const [thumb, full] = await Promise.all([
+      kind ? compressImage(file, 760, 58000) : compressImage(file, 420, 45000),
+      compressImage(file, 1400, 380000),
+    ]);
+    await store.addPhoto(pubId, { thumb, full, by: state.user.uid, at: Date.now(), ...(kind ? { kind } : {}) });
     haptic([10, 40, 10]);
-    toast('Fotka přidána. Díky!');
+    toast(kind ? 'Vchod vyfocen. Teď už to najde každej. 🚪' : 'Fotka přidána. Díky!');
   } catch (err) {
     console.error(err);
     toast(err.code === 'too-big' ? 'Fotka je moc velká, zkus jinou.' : 'Fotku se nepovedlo nahrát.');
@@ -2710,7 +2740,7 @@ function bindUi() {
     el.addEventListener('click', e => {
       if (!isGuest()) return;
       const t = e.target;
-      const why = t.closest('[data-photo-add], .gallery__add') ? 'photo' : t.closest('details.adder summary') ? 'food' : null;
+      const why = t.closest('[data-photo-add], .gallery__add, .hero label') ? 'photo' : t.closest('details.adder summary') ? 'food' : null;
       if (why) { e.preventDefault(); e.stopPropagation(); needAccount(why); }
     }, true);
   }

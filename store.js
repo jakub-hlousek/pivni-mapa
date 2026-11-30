@@ -88,10 +88,10 @@ async function createFirebaseStore() {
     // Náhledy jsou lehké (seznam), plné rozlišení se stáhne až při zvětšení.
     onPhotos: (pubId, cb) => F.onSnapshot(F.collection(db, 'pubs', pubId, 'photos'),
       s => cb(list(s).sort((a, b) => a.at - b.at)), logErr),
-    async addPhoto(pubId, { thumb, full, by, at }) {
+    async addPhoto(pubId, { thumb, full, by, at, kind }) {
       const ref = F.doc(F.collection(db, 'pubs', pubId, 'photos'));
       await bg(F.setDoc(F.doc(db, 'pubs', pubId, 'photosFull', ref.id), { data: full, by, at }));
-      await bg(F.setDoc(ref, { thumb, by, at }));
+      await bg(F.setDoc(ref, kind ? { thumb, by, at, kind } : { thumb, by, at }));
       return ref.id;
     },
     async getPhotoFull(pubId, id) {

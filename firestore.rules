@@ -202,7 +202,8 @@ service cloud.firestore {
       match /photos/{photoId} {
         allow read: if signedIn();
         allow create: if member()
-          && request.resource.data.keys().hasOnly(['thumb', 'by', 'at'])
+          && request.resource.data.keys().hasOnly(['thumb', 'by', 'at', 'kind'])
+          && (!('kind' in request.resource.data) || request.resource.data.kind == 'vchod')
           && request.resource.data.by == request.auth.uid
           && request.resource.data.thumb is string && request.resource.data.thumb.size() <= 60000
           && request.resource.data.thumb.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')
