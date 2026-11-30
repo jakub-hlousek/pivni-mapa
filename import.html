@@ -6,26 +6,37 @@
   <meta name="robots" content="noindex">
   <title>Import · Pivní mapa</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Geist:wght@400..600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=7">
+  <style>
+    .plan { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14.5px; color: var(--ink-2); }
+    .plan li::before { content: "• "; color: var(--accent); }
+    .bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+    .bar i { display: block; height: 100%; width: 0; background: var(--cheap); transition: width .3s var(--ease); }
+  </style>
 </head>
 <body data-screen="login" style="background:#F6F5F2">
   <section class="gate" id="login">
     <div class="gate__card">
-      <h1 class="display display--sm">Šimonův základ</h1>
+      <h1 class="display display--sm">Import hospod</h1>
       <p class="lead" id="msg">Načítám…</p>
+      <ul class="plan" id="plan" hidden></ul>
+      <div class="bar" id="bar" hidden><i></i></div>
       <button class="btn btn--big" id="go" hidden></button>
       <a class="linkbtn" href="./">Zpět na mapu</a>
     </div>
   </section>
   <script type="module">
     import { createStore } from './store.js?v=5';
-    import { SIMON_PUBS, OLD_PRICES } from './import-data.js?v=5';
+    import { SIMON_PUBS, OLD_PRICES, JAKUB_PUBS, NEW_PRICES } from './import-data.js?v=6';
 
     const ADMIN = 'tohlejekuba@gmail.com';
-    const msg = document.getElementById('msg');
-    const go = document.getElementById('go');
+    const $ = id => document.getElementById(id);
+    const msg = $('msg'), go = $('go'), plan = $('plan'), bar = $('bar');
     const store = await createStore();
-    let pubs = null;
+    let running = false;
+    let latest = [];
+
+    const tapsFrom = (list, uid, at) => list.map(([beer, size, price]) => ({ beer, size, price, by: uid, at }));
 
     store.onUser(user => {
       if (!user) {
@@ -41,50 +52,79 @@
         return;
       }
       store.onPubs(list => {
-        pubs = list;
-        const have = new Set(list.map(p => p.name));
-        const todo = SIMON_PUBS.filter(([name]) => !have.has(name));
-        const prices = OLD_PRICES
-          .map(([name, taps]) => [list.find(p => p.name === name), taps])
-          .filter(([p]) => p && !(p.taps || []).length);
-        if (!todo.length && !prices.length) {
-          msg.textContent = 'Hotovo. Všech ' + SIMON_PUBS.length + ' Šimonových hospod je na mapě i se staršími cenami.';
-          go.hidden = true;
-          return;
-        }
-        msg.textContent = [
-          todo.length ? `Na mapu přibude ${todo.length} hospod od Šimona.` : '',
-          prices.length ? `Doplním ceny z roku 2023 u ${prices.length} hospod.` : '',
-        ].filter(Boolean).join(' ');
-        go.textContent = todo.length ? 'Importovat' : 'Doplnit ceny';
-        go.hidden = false;
-        go.onclick = () => run(user, todo, prices);
+        latest = list;
+        if (!running) evaluate(user, list);
       });
     });
 
-    async function run(user, todo, prices) {
-      go.disabled = true;
-      try {
-        for (const [pub, taps] of prices) {
-          msg.textContent = `Doplňuji ceny: ${pub.name}`;
-          await store.updatePub(pub.id, { taps: taps.map(t => ({ ...t, by: user.uid })) });
+    function evaluate(user, list) {
+        const have = new Set(list.map(p => p.name));
+        const byName = n => list.find(p => p.name === n);
+        const simon = SIMON_PUBS.filter(([n]) => !have.has(n));
+        const mine = JAKUB_PUBS.filter(([n]) => !have.has(n));
+        const prices = [...OLD_PRICES.map(([n, t]) => [n, t, 'old']), ...NEW_PRICES.map(([n, t]) => [n, t, 'new'])]
+          .map(([n, t, kind]) => [byName(n), t, kind])
+          .filter(([p]) => p && !(p.taps || []).length);
+
+        const items = [
+          simon.length && `${simon.length} hospod od Šimona`,
+          mine.length && `${mine.length} tvých hospod v Praze`,
+          prices.length && `ceny u ${prices.map(([p]) => p.name).join(', ')}`,
+        ].filter(Boolean);
+
+        if (!items.length) {
+          msg.textContent = 'Hotovo. Všechno je na mapě.';
+          plan.hidden = bar.hidden = go.hidden = true;
+          return;
         }
-        await store.saveProfile('simon', { name: 'Šimon', color: '#A0522D', founder: true });
-        const now = Date.now();
-        let i = 0;
-        for (const [name, type, lat, lng, note] of todo) {
-          msg.textContent = `Přidávám ${++i} / ${todo.length}: ${name}`;
-          await store.addPub({
-            name, type, lat, lng, note, tags: [], taps: [],
-            addedBy: 'simon', createdAt: now, verifiedAt: now, verifiedBy: 'simon',
-          });
+        msg.textContent = 'Na mapu přibude:';
+        plan.innerHTML = items.map(i => `<li>${i}</li>`).join('');
+        plan.hidden = false;
+        go.textContent = 'Importovat';
+        go.hidden = false;
+        go.onclick = () => run(user, simon, mine, prices);
+    }
+
+    async function run(user, simon, mine, prices) {
+      running = true;
+      go.disabled = true;
+      bar.hidden = false;
+      const total = simon.length + mine.length + prices.length + (simon.length ? 1 : 0);
+      let done = 0;
+      const step = label => { msg.textContent = label; bar.firstElementChild.style.width = (++done / total * 100) + '%'; };
+      const now = Date.now();
+      try {
+        if (simon.length) {
+          await store.saveProfile('simon', { name: 'Šimon', color: '#A0522D', founder: true });
+          step('Šimonův profil');
+        }
+        for (const [name, type, lat, lng, note] of simon) {
+          await store.addPub({ name, type, lat, lng, note, tags: [], taps: [], addedBy: 'simon', createdAt: now, verifiedAt: now, verifiedBy: 'simon' });
+          step(name);
+        }
+        for (const [name, type, lat, lng, note, tags, taps] of mine) {
+          await store.addPub({ name, type, lat, lng, note, tags, taps: tapsFrom(taps, user.uid, now), addedBy: user.uid, createdAt: now, verifiedAt: now, verifiedBy: user.uid });
+          step(name);
+        }
+        for (const [pub, taps, kind] of prices) {
+          const fresh = kind === 'new'
+            ? tapsFrom(taps, user.uid, now)
+            : taps.map(t => ({ ...t, by: user.uid }));
+          await store.updatePub(pub.id, { taps: fresh });
+          step('Ceny: ' + pub.name);
         }
       } catch (err) {
         console.error(err);
-        msg.textContent = 'Chyba: ' + (err.code || err.message);
-      } finally {
+        msg.textContent = 'Chyba: ' + (err.code || err.message) + '. Zkus to znovu, hotové položky se nezdvojí.';
         go.disabled = false;
+        running = false;
+        go.disabled = false;
+        return;
       }
+      running = false;
+      go.disabled = false;
+      // Mohly přibýt hospody, ke kterým patří ceny (např. ResPUBlica od Šimona).
+      setTimeout(() => evaluate(user, latest), 600);
     }
   </script>
 </body>

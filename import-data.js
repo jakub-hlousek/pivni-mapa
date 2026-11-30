@@ -64,3 +64,23 @@ export const OLD_PRICES = [
     { beer: 'Vlastní piva Na Rychtě (průměr)', size: 0.5, price: 53, at: APR_2023 },
   ]],
 ];
+
+// Jakubovy pražské hospody (listopad 2026). Autor = ten, kdo import spustí.
+// [název, typ, lat, lng, poznámka, štítky, [[pivo, objem, cena], …]]
+export const JAKUB_PUBS = [
+  ['U Kocoura', 'Hospoda', 50.0887038, 14.4019571, 'Malá Strana.', [], [['Kozel', 0.5, 35]]],
+  ['Johnny Pizza Bar', 'Bar', 50.0720176, 14.4332131, 'U I. P. Pavlova.', ['Jídlo'], [['Pilsner Urquell 12°', 0.5, 40]]],
+  ['Srdcovka U Drsnejch', 'Hospoda', 50.0446248, 14.3213208, 'Kousek od stanice Luka (žlutá).', [], [['Gambrinus', 0.5, 43]]],
+  ['Pizzeria Einstein', 'Restaurace', 50.0779443, 14.4043556, 'Pizza 1+1.', ['Jídlo'], []],
+  ['Beer & Burger U Čížků', 'Hospoda', 50.0760204, 14.4211151, 'Praha 2.', ['Jídlo'], [['Kozel 11°', 0.5, 47]]],
+  ['Restaurace Na Pasece', 'Restaurace', 50.0742865, 14.4347856, '', [], [['Kozel 11°', 0.5, 52]]],
+  ['Hostinec na Schůdku', 'Hospoda', 50.0784687, 14.4456336, '', [], []],
+  ['Ztracený ráj', 'Hospoda', 50.1009914, 14.4209294, 'Holešovice.', [], [['Radegast', 0.5, 42], ['Pilsner Urquell 12°', 0.5, 62]]],
+  ['Na Radhošti', 'Hospoda', 50.0797286, 14.4559745, 'Žižkov.', [], [['Kozel', 0.5, 36], ['Pilsner Urquell 12°', 0.5, 48]]],
+  ['Hostinec U Templáře', 'Hospoda', 50.0897429, 14.4252712, 'Masná ulice, kousek od Staromáku.', [], [['Pilsner Urquell 12°', 0.5, 64], ['Proud', 0.5, 50], ['Gambrinus', 0.5, 49]]],
+];
+
+// Aktuální ceny k hospodám, které už na mapě jsou (doplní se jen, když tam žádné ceny nejsou).
+export const NEW_PRICES = [
+  ['Hostinec ResPUBlica', [['Točené pivo', 0.5, 41]]],
+];
