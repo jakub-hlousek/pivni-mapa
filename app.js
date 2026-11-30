@@ -495,7 +495,7 @@ function addPubLayers() {
       'text-radial-offset': 0.95,
       'text-justify': 'auto',
       'text-max-width': 9,
-      'symbol-sort-key': ['get', 'rank'],
+      'symbol-sort-key': ['coalesce', ['get', 'rank'], 0],
       'text-optional': true,
     },
     paint: {
