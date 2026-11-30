@@ -2219,7 +2219,9 @@ async function doShare(kind) {
 /* =========================================================
    Kdo je online
    ========================================================= */
-const ONLINE_MS = 2.5 * 60000;
+// Šetříme bezplatný limit databáze: „jsem online“ jednou za 3 min, online = posledních 7 min.
+const ONLINE_MS = 7 * 60000;
+const HEARTBEAT_MS = 3 * 60000;
 let presenceTick = null, heartbeatT = null;
 const isOnline = uid => Date.now() - (state.presence.get(uid) || 0) < ONLINE_MS;
 function onlineCount() {
@@ -2241,7 +2243,7 @@ function renderPresence() {
 function startHeartbeat() {
   const beat = () => { if (document.visibilityState === 'visible' && state.user && !isGuest()) store.heartbeat(state.user.uid).catch(() => {}); };
   beat();
-  heartbeatT = setInterval(beat, 60000);
+  heartbeatT = setInterval(beat, HEARTBEAT_MS);
   document.addEventListener('visibilitychange', beat);
 }
 
