@@ -1,6 +1,6 @@
 // Datová vrstva: Firebase (ostrý provoz) nebo localStorage (ukázka).
 // Obě varianty mají stejné rozhraní, takže zbytek aplikace je neřeší.
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseConfig } from './firebase-config.js?v=2';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 export const isDemo = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('VLOZ');

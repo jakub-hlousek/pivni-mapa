@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js';
+import { createStore, isDemo } from './store.js?v=2';
 
 /* ---------- Nastavení ---------- */
 const TYPES = ['Hospoda', 'Pivnice', 'Craft bar', 'Restaurace', 'Bar'];
