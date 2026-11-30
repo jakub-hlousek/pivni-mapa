@@ -1,0 +1,97 @@
+// Pivní mapa – service worker: rychlé načtení a provoz bez signálu.
+const VERSION = 'pm-12';
+const SHELL = `${VERSION}-shell`;
+const RUNTIME = `${VERSION}-runtime`;
+const TILES = 'pm-tiles'; // mapové dlaždice přežívají aktualizace aplikace
+const MAX_TILES = 800;
+
+const PRECACHE = [
+  './',
+  'index.html',
+  'styles.css?v=9',
+  'app.js?v=12',
+  'store.js?v=6',
+  'firebase-config.js?v=5',
+  'manifest.webmanifest',
+  'icon.svg',
+  'icon-192.png',
+  'icon-512.png',
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key !== SHELL && key !== RUNTIME && key !== TILES) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+async function trim(cacheName, max) {
+  const c = await caches.open(cacheName);
+  const keys = await c.keys();
+  for (let i = 0; i < keys.length - max; i++) await c.delete(keys[i]);
+}
+
+// Vrátí uloženou verzi hned a na pozadí ji obnoví.
+async function staleWhileRevalidate(req, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(req);
+  const fresh = fetch(req).then(res => {
+    if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
+    return res;
+  }).catch(() => cached);
+  return cached || fresh;
+}
+
+async function cacheFirst(req, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(req);
+  if (cached) return cached;
+  const res = await fetch(req);
+  if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
+  return res;
+}
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+
+  // Stránka: nejdřív síť (ať je vidět nejnovější verze), bez signálu z mezipaměti.
+  if (req.mode === 'navigate') {
+    e.respondWith(fetch(req).then(res => {
+      caches.open(SHELL).then(c => c.put('index.html', res.clone()));
+      return res;
+    }).catch(async () => (await caches.match('index.html')) || (await caches.match('./'))));
+    return;
+  }
+
+  // Vlastní soubory (mají číslo verze v adrese).
+  if (url.origin === location.origin) {
+    e.respondWith(staleWhileRevalidate(req, SHELL));
+    return;
+  }
+
+  // Mapa: dlaždice, styl a písmena.
+  if (url.hostname === 'tiles.openfreemap.org') {
+    e.respondWith(staleWhileRevalidate(req, TILES).finally(() => trim(TILES, MAX_TILES)));
+    return;
+  }
+
+  // Knihovny a písma s pevnou verzí v adrese.
+  if (url.hostname === 'unpkg.com' || url.hostname === 'fonts.gstatic.com'
+    || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) {
+    e.respondWith(cacheFirst(req, RUNTIME));
+    return;
+  }
+  if (url.hostname === 'fonts.googleapis.com') {
+    e.respondWith(staleWhileRevalidate(req, RUNTIME));
+    return;
+  }
+  // Ostatní (Firebase databáze, přihlášení, vyhledávání) jde vždy přímo na síť.
+});

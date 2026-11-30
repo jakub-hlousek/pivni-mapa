@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=5';
+import { createStore, isDemo } from './store.js?v=6';
 
 /* =========================================================
    Nastavení
@@ -112,6 +112,34 @@ function refPoint() {
   return c ? { lat: c.lat, lng: c.lng } : { lat: START.center[1], lng: START.center[0] };
 }
 
+// Krátká vibrace na Androidu (iOS ji v prohlížeči nepodporuje, tam se nic nestane).
+const haptic = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* nepodporováno */ } };
+
+// Hledání odolné vůči překlepům: „bachorka“ najde Báchorku, „brezak“ Březňák.
+function lev(a, b) {
+  const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+function fuzzyMatch(query, text) {
+  const t = norm(text);
+  if (t.includes(query)) return true;
+  const words = t.split(/[^a-z0-9]+/).filter(Boolean);
+  return query.split(/\s+/).filter(Boolean).every(q => {
+    const tol = q.length >= 7 ? 2 : 1;
+    return words.some(w => w.startsWith(q)
+      || (q.length >= 4 && (lev(q, w) <= tol || lev(q, w.slice(0, q.length)) <= tol)));
+  });
+}
+
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
@@ -141,6 +169,18 @@ const ICON = {
    ========================================================= */
 async function boot() {
   if (isDemo) document.body.classList.add('is-demo');
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW:', err));
+  }
+  // „Přidat na plochu“ (Android, Chrome na počítači). Na iPhonu přes Sdílet → Přidat na plochu.
+  addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    state.installPrompt = e;
+    $('#installBtn').hidden = false;
+  });
+  addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Pivní mapa je na ploše.'); });
+  addEventListener('online', () => toast('Zase online.'));
+  addEventListener('offline', () => toast('Jsi offline. Mapa jede z uložených dat.'));
   const m = location.hash.match(/^#p=([\w-]+)/);
   if (m) state.pendingDeepLink = m[1];
 
@@ -201,6 +241,20 @@ function enterApp() {
 /* =========================================================
    Mapa (MapLibre + OpenFreeMap)
    ========================================================= */
+const DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => darkQuery.matches;
+
+// Tmavý styl mapy, pokud ho služba nabízí; jinak světlý.
+async function pickStyle() {
+  if (!isDark()) return MAP_STYLE;
+  try {
+    const r = await fetch(DARK_STYLE);
+    if (r.ok) return DARK_STYLE;
+  } catch { /* offline nebo nedostupné */ }
+  return MAP_STYLE;
+}
+
 function initMap() {
   map = new maplibregl.Map({
     container: 'map', style: MAP_STYLE, ...START,
@@ -209,73 +263,115 @@ function initMap() {
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
+  pickStyle().then(st => { if (st !== MAP_STYLE) map.setStyle(st); });
+  darkQuery.addEventListener('change', async () => {
+    state.mapReady = false;
+    map.setStyle(await pickStyle());
+  });
 
-  map.on('load', () => {
-    // Méně šumu: schovat obecné body zájmu, ať vynikají naše hospody.
-    for (const id of ['poi_r1', 'poi_r7', 'poi_r20']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
-
-    map.addSource('pubs', { type: 'geojson', data: featureCollection([]), promoteId: 'id' });
-    const hover = ['boolean', ['feature-state', 'hover'], false];
-    const active = ['boolean', ['feature-state', 'active'], false];
-    map.addLayer({
-      id: 'pubs-halo', type: 'circle', source: 'pubs',
-      paint: {
-        'circle-color': ['get', 'color'], 'circle-opacity': 0.22,
-        'circle-radius': ['case', active, 20, hover, 14, 0],
-        'circle-radius-transition': { duration: 250 },
-      },
-    });
-    map.addLayer({
-      id: 'pubs-dot', type: 'circle', source: 'pubs',
-      paint: {
-        'circle-color': ['get', 'color'],
-        'circle-stroke-color': '#ffffff',
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 15, 2.5],
-        'circle-radius': ['interpolate', ['linear'], ['zoom'],
-          10, ['case', active, 7, hover, 6, 4],
-          14, ['case', active, 11, hover, 9.5, 7.5],
-          17, ['case', active, 13, hover, 12, 9.5]],
-      },
-    });
-    map.addLayer({
-      id: 'pubs-label', type: 'symbol', source: 'pubs', minzoom: 11.5,
-      layout: {
-        'text-field': ['get', 'label'],
-        'text-font': ['Noto Sans Bold'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 13.5],
-        'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
-        'text-radial-offset': 0.95,
-        'text-justify': 'auto',
-        'text-max-width': 9,
-        'symbol-sort-key': ['get', 'rank'],
-        'text-optional': true,
-      },
-      paint: {
-        'text-color': '#17161B',
-        'text-halo-color': 'rgba(255,255,255,0.95)',
-        'text-halo-width': 1.8,
-      },
-    });
-
+  // Po každém načtení stylu (i po přepnutí světlý/tmavý) znovu přidat naše vrstvy.
+  map.on('style.load', () => {
+    addPubLayers();
     state.mapReady = true;
     renderMap(visiblePubs());
+  });
 
-    map.on('mousemove', e => {
-      const f = map.queryRenderedFeatures(e.point, { layers: ['pubs-dot', 'pubs-label'] })[0];
-      setHover(f?.properties.id || null);
-    });
-    map.on('mouseout', () => setHover(null));
-    map.on('click', e => {
-      const f = map.queryRenderedFeatures(e.point, { layers: ['pubs-dot', 'pubs-label'] })[0];
-      if (f) openDetail(f.properties.id);
-      else if (state.openId && !isDesktop()) setSnap('peek');
-    });
+  const LAYERS = ['pubs-dot', 'pubs-label', 'pubs-cluster'];
+  const pick = e => map.getLayer('pubs-dot') ? map.queryRenderedFeatures(e.point, { layers: LAYERS })[0] : null;
+  map.on('mousemove', e => {
+    const f = pick(e);
+    if (f?.layer.id === 'pubs-cluster') { setHover(null); map.getCanvas().style.cursor = 'zoom-in'; return; }
+    setHover(f?.properties.id || null);
+  });
+  map.on('mouseout', () => setHover(null));
+  map.on('click', async e => {
+    const f = pick(e);
+    if (f?.layer.id === 'pubs-cluster') {
+      // Shluk: přiblížit tak, aby se rozpadl.
+      try {
+        const zoom = await map.getSource('pubs').getClusterExpansionZoom(f.properties.cluster_id);
+        map.easeTo({ center: f.geometry.coordinates, zoom: zoom + 0.3, duration: 600 });
+      } catch { map.easeTo({ center: f.geometry.coordinates, zoom: map.getZoom() + 2 }); }
+      return;
+    }
+    if (f) openDetail(f.properties.id);
+    else if (state.openId && !isDesktop()) setSnap('peek');
   });
 
   const relist = debounce(() => { if (!state.pos && state.pubs) renderList(); }, 200);
   map.on('movestart', () => document.body.classList.add('map-moving'));
   map.on('moveend', () => { document.body.classList.remove('map-moving'); relist(); });
   map.on('error', e => console.warn('Mapa:', e?.error?.message || e));
+}
+
+function addPubLayers() {
+  // Méně šumu: schovat obecné body zájmu, ať vynikají naše hospody.
+  for (const id of ['poi_r1', 'poi_r7', 'poi_r20']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+  if (map.getSource('pubs')) return;
+
+  const dark = isDark();
+  map.addSource('pubs', {
+    type: 'geojson', data: featureCollection([]), promoteId: 'id',
+    cluster: true, clusterMaxZoom: 12, clusterRadius: 46,
+  });
+  const single = ['!', ['has', 'point_count']];
+  const hover = ['boolean', ['feature-state', 'hover'], false];
+  const active = ['boolean', ['feature-state', 'active'], false];
+
+  map.addLayer({
+    id: 'pubs-cluster', type: 'circle', source: 'pubs', filter: ['has', 'point_count'],
+    paint: {
+      'circle-color': dark ? '#F2F0EA' : '#17161B',
+      'circle-radius': ['step', ['get', 'point_count'], 15, 10, 19, 30, 24],
+      'circle-stroke-color': dark ? '#17161B' : '#ffffff',
+      'circle-stroke-width': 3,
+      'circle-opacity': 0.92,
+    },
+  });
+  map.addLayer({
+    id: 'pubs-cluster-count', type: 'symbol', source: 'pubs', filter: ['has', 'point_count'],
+    layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true },
+    paint: { 'text-color': dark ? '#17161B' : '#ffffff' },
+  });
+  map.addLayer({
+    id: 'pubs-halo', type: 'circle', source: 'pubs', filter: single,
+    paint: {
+      'circle-color': ['get', 'color'], 'circle-opacity': 0.25,
+      'circle-radius': ['case', active, 20, hover, 14, 0],
+      'circle-radius-transition': { duration: 250 },
+    },
+  });
+  map.addLayer({
+    id: 'pubs-dot', type: 'circle', source: 'pubs', filter: single,
+    paint: {
+      'circle-color': ['get', 'color'],
+      'circle-stroke-color': dark ? '#1C1B20' : '#ffffff',
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 15, 2.5],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'],
+        10, ['case', active, 7, hover, 6, 4],
+        14, ['case', active, 11, hover, 9.5, 7.5],
+        17, ['case', active, 13, hover, 12, 9.5]],
+    },
+  });
+  map.addLayer({
+    id: 'pubs-label', type: 'symbol', source: 'pubs', minzoom: 11.5, filter: single,
+    layout: {
+      'text-field': ['get', 'label'],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 13.5],
+      'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
+      'text-radial-offset': 0.95,
+      'text-justify': 'auto',
+      'text-max-width': 9,
+      'symbol-sort-key': ['get', 'rank'],
+      'text-optional': true,
+    },
+    paint: {
+      'text-color': dark ? '#F2F0EA' : '#17161B',
+      'text-halo-color': dark ? 'rgba(20,19,23,0.92)' : 'rgba(255,255,255,0.95)',
+      'text-halo-width': 1.8,
+    },
+  });
 }
 
 const featureCollection = features => ({ type: 'FeatureCollection', features });
@@ -387,8 +483,8 @@ function visiblePubs() {
     .filter(p => !type || p.type === type)
     .filter(p => [...tags].every(t => (p.tags || []).includes(t)))
     .filter(p => !query
-      || norm(p.name).includes(query)
-      || (p.taps || []).some(t => norm(t.beer).includes(query)))
+      || fuzzyMatch(query, p.name)
+      || (p.taps || []).some(t => fuzzyMatch(query, t.beer)))
     .sort((a, b) => a._d - b._d);
 }
 
@@ -524,6 +620,7 @@ function initSheet() {
       snap = nearestSnap(y);
     }
     start = null;
+    if (snap !== sheet.dataset.snap) haptic(6);
     setSnap(snap);
   };
 
@@ -542,6 +639,26 @@ function initSheet() {
 /* =========================================================
    Detail
    ========================================================= */
+// Plynulý přechod: název hospody „přeletí“ z karty do nadpisu detailu (View Transitions API).
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function morph(fromEl, update, toEl) {
+  if (!document.startViewTransition || reduceMotion() || !fromEl || !fromEl.isConnected) { update(); return; }
+  const views = $('#views');
+  fromEl.style.viewTransitionName = 'pub-name';
+  views.classList.add('instant');
+  const t = document.startViewTransition(() => {
+    fromEl.style.viewTransitionName = '';
+    update();
+    const to = toEl();
+    if (to) to.style.viewTransitionName = 'pub-name';
+  });
+  t.finished.finally(() => {
+    views.classList.remove('instant');
+    const to = toEl();
+    if (to) to.style.viewTransitionName = '';
+  });
+}
+
 function setView(view) {
   $('#views').dataset.view = view;
   $$('.card').forEach(c => c.classList.toggle('is-active', view === 'detail' && c.dataset.id === state.openId));
@@ -559,9 +676,13 @@ function openDetail(id, { push = true } = {}) {
     state.unsubFood?.();
     state.unsubFood = store.onFood(id, f => { state.food = f; renderDetail(); });
   }
-  renderDetail();
-  if (!same) $('.view--detail').scrollTop = 0;
-  setView('detail');
+  const fromCard = $('#views').dataset.view === 'list' ? $(`.card[data-id="${CSS.escape(id)}"] .card__name`) : null;
+  morph(fromCard, () => {
+    renderDetail();
+    if (!same) $('.view--detail').scrollTop = 0;
+    setView('detail');
+  }, () => $('#detail .d-title'));
+  haptic();
   if (!isDesktop() && $('#sheet').dataset.snap === 'peek') setSnap('half');
   if (state.mapReady) map.setFeatureState({ source: 'pubs', id }, { active: true });
   requestAnimationFrame(() => {
@@ -577,8 +698,9 @@ function closeDetail({ fromHistory = false } = {}) {
   if (state.mapReady) map.setFeatureState({ source: 'pubs', id: state.openId }, { active: false });
   state.unsubFood?.();
   state.unsubFood = null;
+  const id = state.openId;
   state.openId = null;
-  setView('list');
+  morph($('#detail .d-title'), () => setView('list'), () => $(`.card[data-id="${CSS.escape(id)}"] .card__name`));
   if (!fromHistory) history.replaceState(null, '', location.pathname + location.search);
 }
 
@@ -949,6 +1071,7 @@ async function saveEditor(e) {
     } else {
       const id = await store.addPub({ ...data, lat: ed.lat, lng: ed.lng, addedBy: uid, createdAt: now, ...(ed.picked ? { osm: ed.picked.id } : {}) });
       closeModal('editor');
+      haptic([12, 50, 12]);
       toast('Hospoda je na mapě. Díky!');
       setTimeout(() => openDetail(id), 250);
     }
@@ -1057,6 +1180,15 @@ function bindUi() {
   $('#loginBtn').onclick = () => store?.signIn().catch(fail);
   $('#logoutBtn').onclick = () => { closeProfileMenu(); store.signOut().catch(fail); };
   $('#checkBtn').onclick = () => checkPositions();
+  $('#installBtn').onclick = async () => {
+    const pr = state.installPrompt;
+    if (!pr) return;
+    closeProfileMenu();
+    pr.prompt();
+    await pr.userChoice.catch(() => {});
+    state.installPrompt = null;
+    $('#installBtn').hidden = true;
+  };
   $('#checker').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal('checker'); });
   $('#meBtn').onclick = e => { e.stopPropagation(); $('#profileMenu').hidden ? openProfileMenu() : closeProfileMenu(); };
   $('#pmForm').onsubmit = async e => {
@@ -1132,7 +1264,7 @@ function bindUi() {
 
   $('#addBtn').onclick = () => startPlacing('add');
   $('#placeCancel').onclick = stopPlacing;
-  $('#placeOk').onclick = confirmPlacing;
+  $('#placeOk').onclick = () => { haptic(10); confirmPlacing(); };
   $('#editForm').onsubmit = saveEditor;
 
   $('#detail').addEventListener('click', async e => {
@@ -1145,6 +1277,8 @@ function bindUi() {
     try {
       switch (a.dataset.act) {
         case 'verify':
+          haptic([10, 40, 10]);
+          a.classList.add('done', 'pop');
           await store.updatePub(p.id, { verifiedAt: Date.now(), verifiedBy: state.user.uid });
           toast('Díky! Nabídka je ověřená.');
           break;

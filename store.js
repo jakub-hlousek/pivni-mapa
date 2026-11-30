@@ -18,7 +18,13 @@ async function createFirebaseStore() {
   ]);
   const app = initializeApp(firebaseConfig);
   const auth = A.getAuth(app);
-  const db = F.getFirestore(app);
+  // Data se ukládají i v telefonu: mapa naběhne hned a funguje i bez signálu.
+  let db;
+  try {
+    db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) });
+  } catch {
+    db = F.getFirestore(app);
+  }
   const list = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
 
   return {
