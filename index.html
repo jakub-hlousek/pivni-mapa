@@ -40,9 +40,12 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
-  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link rel="preload" href="https://tiles.openfreemap.org/styles/liberty" as="fetch" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=28">
+  <!-- Databáze a přihlášení: navázat spojení hned, ne až po stažení aplikace -->
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="modulepreload" href="store.js?v=17">
+  <link rel="stylesheet" href="styles.css?v=30">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="79"></div>
@@ -99,6 +102,15 @@
     <!-- Mobil: vstup do Party -->
     <button class="ctl dock-fab" id="dockFab" aria-label="Parta" hidden></button>
   </div>
+
+  <!-- Mobil: spodní lišta pod palcem -->
+  <nav class="bnav" id="bnav" aria-label="Hlavní navigace">
+    <button class="bnav__btn" data-nav="map"><span class="bnav__icon">🗺️</span><span>Mapa</span></button>
+    <button class="bnav__btn" data-nav="list"><span class="bnav__icon">🍺</span><span>Hospody</span></button>
+    <button class="bnav__add" data-nav="add" aria-label="Přidat hospodu"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="bnav__btn" data-nav="events"><span class="bnav__icon">📅</span><span>Akce</span><b class="bnav__badge" hidden></b></button>
+    <button class="bnav__btn" data-nav="people"><span class="bnav__icon">👥</span><span>Parta</span><b class="bnav__badge" hidden></b></button>
+  </nav>
 
   <!-- Akce party nahoře uprostřed mapy -->
   <section class="evbar" id="evbar" aria-label="Akce party" hidden></section>
@@ -339,6 +351,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=32"></script>
+  <script type="module" src="app.js?v=34"></script>
 </body>
 </html>

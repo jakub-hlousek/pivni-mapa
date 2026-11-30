@@ -182,7 +182,7 @@ function watchRatings(pubId, slot, onChange) {
    ========================================================= */
 const state = {
   user: null, profile: null, profiles: {}, pubs: null, food: [],
-  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, quiz: false, sort: 'near' }, friends: [], chats: [], bans: new Map(), presence: new Map(),
+  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, quiz: false, sort: 'near', beers: new Set() }, friends: [], chats: [], bans: new Map(), presence: new Map(),
   mapMode: 'names', openId: null, hoverId: null, unsubFood: null, editing: null,
   placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
@@ -559,10 +559,39 @@ function initMap() {
     else if (state.openId && !isDesktop()) setSnap('peek');
   });
 
+  // Na dobrém připojení si v klidu stáhnout okolí, ať mapa jede i v hospodě bez signálu.
+  map.on('moveend', debounce(prefetchTiles, 2500));
   const relist = debounce(() => { if (!state.pos && state.pubs) renderList(); }, 200);
   map.on('movestart', () => document.body.classList.add('map-moving'));
   map.on('moveend', () => { document.body.classList.remove('map-moving'); relist(); });
   map.on('error', e => console.warn('Mapa:', e?.error?.message || e));
+}
+
+const prefetched = new Set();
+function prefetchTiles() {
+  const c = navigator.connection;
+  if (!navigator.onLine || c?.saveData || /2g/.test(c?.effectiveType || '') || !map?.isStyleLoaded?.()) return;
+  const id = Object.entries(map.getStyle()?.sources || {}).find(([, s]) => s.type === 'vector')?.[0];
+  const tpl = id && map.getSource(id)?.tiles?.[0];
+  if (!tpl) return;
+  const b = map.getBounds();
+  const tileX = (lng, z) => Math.floor((lng + 180) / 360 * 2 ** z);
+  const tileY = (lat, z) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z); };
+  const urls = [];
+  const z0 = Math.min(14, Math.max(11, Math.round(map.getZoom())));
+  for (const z of [z0, z0 - 1]) {
+    const x1 = tileX(b.getWest(), z) - 1, x2 = tileX(b.getEast(), z) + 1;
+    const y1 = tileY(b.getNorth(), z) - 1, y2 = tileY(b.getSouth(), z) + 1;
+    for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) {
+      const u = tpl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+      if (!prefetched.has(u)) urls.push(u);
+    }
+  }
+  // Max 40 na jeden pohyb mapy, s nízkou prioritou – nesmí brzdit to, co se právě zobrazuje.
+  for (const u of urls.slice(0, 40)) {
+    prefetched.add(u);
+    fetch(u, { mode: 'cors', credentials: 'omit', priority: 'low' }).catch(() => prefetched.delete(u));
+  }
 }
 
 function addPubLayers() {
@@ -832,6 +861,7 @@ function visiblePubs() {
     .filter(p => !type || p.type === type)
     .filter(p => !state.filters.friends || p.addedBy === state.user?.uid || friendIds().has(p.addedBy))
     .filter(p => !state.filters.quiz || quizOf(p))
+    .filter(p => !state.filters.beers.size || (p.taps || []).some(t => state.filters.beers.has(brandOf(t.beer))))
     .filter(p => [...tags].every(t => (p.tags || []).includes(t)))
     .filter(p => !query
       || fuzzyMatch(query, p.name)
@@ -846,7 +876,68 @@ const SORTS = {
 };
 function activeFilters() {
   const f = state.filters;
-  return (f.level ? 1 : 0) + (f.type ? 1 : 0) + f.tags.size + (f.friends ? 1 : 0) + (f.quiz ? 1 : 0);
+  return (f.level ? 1 : 0) + (f.type ? 1 : 0) + f.tags.size + (f.friends ? 1 : 0) + (f.quiz ? 1 : 0) + (f.beers.size ? 1 : 0);
+}
+/* ---------- Piva: značky a oblíbená piva v profilu ---------- */
+// „Pilsner Urquell 12° nefiltr“ → „Pilsner Urquell“: filtruje se podle pivovaru/značky, ne podle stupňovitosti.
+function brandOf(beer) {
+  return String(beer || '').replace(/\s*\d+([.,]\d+)?\s*°.*$/, '').replace(/\s+(světl[ýé]|tmav[ýé]|ležák|výčepní|nefiltr\w*|kvasnicov\w*|polotmav\w*)\b.*$/i, '').trim();
+}
+function knownBrands() {
+  const n = new Map();
+  for (const p of state.pubs || []) for (const b of new Set((p.taps || []).map(t => brandOf(t.beer)).filter(Boolean))) n.set(b, (n.get(b) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'cs'));
+}
+const myBeers = () => (isGuest() ? [] : (myProfile()?.beers || [])).filter(b => typeof b === 'string');
+const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
+function openMyBeers() {
+  if (needAccount('profile')) return;
+  const sel = new Set(myBeers());
+  setPage('mybeers', () => openMyBeers());
+  const draw = () => {
+    $('#pageBody').innerHTML = `<div class="mybeers">
+      <h2 class="h-title">⭐ Moje piva</h2>
+      <p class="muted">Vyber, co piješ. Jedním klepnutím na „⭐ Moje piva“ v liště pak uvidíš jen hospody, kde to čepují. Vidí to i tvoje parta v profilu.</p>
+      <div class="fp__chips" id="mbChips">${beerChipsHtml(sel, 'data-mybeer')}</div>
+      <form class="mybeers__add" id="mbAdd"><input class="input" name="b" maxlength="40" placeholder="Jiné pivo (třeba bezlepkové)" autocomplete="off"><button class="btn btn--ghost">Přidat</button></form>
+      <p class="fine">${sel.size}/12 vybráno</p>
+      <button class="btn btn--big wide" id="mbSave">Uložit</button>
+    </div>`;
+  };
+  draw();
+  openModal('page');
+  $('#pageBody').onclick = e => {
+    const c = e.target.closest('[data-mybeer]');
+    if (c) {
+      const b = c.dataset.mybeer;
+      if (sel.has(b)) sel.delete(b); else if (sel.size < 12) sel.add(b); else toast('Max 12 piv.');
+      draw(); return;
+    }
+    if (e.target.closest('#mbSave')) {
+      const beers = [...sel];
+      store.saveProfile(state.user.uid, { beers });
+      state.profiles[state.user.uid] = { ...myProfile(), beers };
+      if (state.profile) state.profile = { ...state.profile, beers };
+      // Když byl filtr „Moje piva“ zapnutý, rovnou ho srovnat s novým výběrem.
+      if (state.filters.beers.size) state.filters.beers = new Set(beers);
+      closeModal('page');
+      filtersChanged();
+      toast(beers.length ? 'Uloženo. „⭐ Moje piva“ najdeš v liště filtrů.' : 'Oblíbená piva smazána.');
+    }
+  };
+  $('#pageBody').onsubmit = e => {
+    if (e.target.id !== 'mbAdd') return;
+    e.preventDefault();
+    const v = brandOf(e.target.b.value.trim()) || e.target.b.value.trim();
+    if (v && sel.size < 12) sel.add(v.slice(0, 40));
+    draw();
+  };
+}
+function beerChipsHtml(selected, attr) {
+  const mine = new Set(myBeers());
+  const brands = knownBrands();
+  for (const b of selected) if (!brands.some(([x]) => x === b)) brands.push([b, 0]);
+  return brands.map(([b, n]) => `<button type="button" class="chip chip--flat" ${attr}="${esc(b)}" aria-pressed="${selected.has(b)}">${mine.has(b) && attr !== 'data-mybeer' ? '⭐ ' : ''}${esc(b)}${n ? ` <small class="muted">${n}</small>` : ''}</button>`).join('');
 }
 function renderFilterPanel() {
   const f = state.filters;
@@ -855,6 +946,10 @@ function renderFilterPanel() {
     <section><span class="label">Řazení</span><div class="fp__chips">${Object.entries(SORTS).map(([k, s]) => chip('data-fsort', k, f.sort === k, esc(s.label))).join('')}</div></section>
     <section><span class="label">Cena půllitru</span><div class="fp__chips">${LEVELS.map(l => chip('data-flevel', l.n, f.level === l.n, `<span class="pdot" style="--p:${l.color}"></span>${esc(l.label)}`)).join('')}</div></section>
     <section><span class="label">Typ podniku</span><div class="fp__chips">${TYPES.map(t => chip('data-ftype', t, f.type === t, esc(t))).join('')}</div></section>
+    <section><span class="label">Pivo na čepu <small class="muted" style="text-transform:none;letter-spacing:0;font-weight:500">· hospody, kde čepují aspoň jedno vybrané</small></span>
+      ${myBeers().length ? `<div class="fp__chips" style="margin-bottom:8px">${chip('data-fmine', '1', sameSet(f.beers, new Set(myBeers())), '⭐ Moje piva')}</div>` : ''}
+      <div class="fp__chips">${beerChipsHtml(f.beers, 'data-fbeer')}</div>
+      ${isGuest() ? '' : `<button type="button" class="linkbtn" data-fmybeers style="margin-top:8px">${myBeers().length ? 'Upravit moje piva' : '⭐ Nastavit moje oblíbená piva'}</button>`}</section>
     <section><span class="label">Vlastnosti</span><div class="fp__chips">${TAGS.map(t => chip('data-ftag', t, f.tags.has(t), esc(t))).join('')}</div></section>
     <section><label class="fp__switch"><span><b>🧠 Hospodský kvíz</b><small class="muted">Jen hospody, kde se hraje kvíz</small></span><input type="checkbox" id="fpQuiz"${f.quiz ? ' checked' : ''}><i></i></label></section>
     ${isGuest() ? '' : `<section><label class="fp__switch"><span><b>👥 Jen od přátel</b><small class="muted">Hospody, které přidali tví přátelé (a ty)</small></span><input type="checkbox" id="fpFriends"${f.friends ? ' checked' : ''}><i></i></label></section>`}`;
@@ -1008,6 +1103,10 @@ function eventCardHtml(e, { compact } = {}) {
           ? `<button class="btn btn--ghost btn--sm" data-evact="leave">Jdu ✓</button>`
           : `<button class="btn btn--sm" data-evact="join"${full ? ' disabled' : ''}>${full ? 'Plno' : 'Přidám se'}</button>`}
     </div>
+    ${going && e.at > Date.now() ? `<div class="ev__cal">
+      <button class="ev__calbtn" data-evact="cal">📆 Do kalendáře <small>s upozorněním</small></button>
+      <button class="linkbtn" data-evact="cal-alt">${isAndroid() ? 'soubor .ics' : 'Google Kalendář'}</button>
+    </div>` : ''}
   </article>`;
 }
 function eventsTabHtml() {
@@ -1018,13 +1117,88 @@ function eventsTabHtml() {
     <p class="label" style="margin:16px 2px 8px">Co se chystá</p>
     ${list.filter(e => !inv.includes(e)).map(e => eventCardHtml(e)).join('') || '<p class="fine">Zatím nic. Buď první a svolej partu – na pivo, na kvíz, kamkoli.</p>'}`;
 }
+/* ---------- Akce → kalendář v telefonu ---------- */
+const APP_URL = 'https://jakub-hlousek.github.io/pivni-mapa/';
+const isAndroid = () => /android/i.test(navigator.userAgent);
+const isApple = () => /iphone|ipad|ipod|macintosh/i.test(navigator.userAgent);
+const EVENT_LEN = { beer: 3, quiz: 3, other: 2 }; // hodin
+function eventForCal(e) {
+  const p = pubById(e.pubId);
+  const T = EVENT_TYPES[e.type] || EVENT_TYPES.other;
+  const end = e.at + (EVENT_LEN[e.type] || 2) * 3600000;
+  const people = e.going.map(nameOf).filter(Boolean);
+  const desc = [
+    e.note,
+    people.length ? `Jdou: ${people.join(', ')}` : '',
+    p?.quiz?.slug && e.type === 'quiz' ? `Rezervace: ${quizUrl(p.quiz)}` : '',
+    `Zaplout: ${APP_URL}`,
+  ].filter(Boolean).join('\n');
+  return {
+    title: `${T.icon} ${e.title || T.label}${p ? ' – ' + p.name : ''}`,
+    place: [p?.name, p?.address].filter(Boolean).join(', '),
+    start: e.at, end, desc, lat: p?.lat, lng: p?.lng,
+  };
+}
+function icsFor(e) {
+  const c = eventForCal(e);
+  const d = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const tx = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  // Dlouhé řádky se podle normy lámou po 75 bajtech.
+  const fold = line => {
+    const out = []; let cur = '', bytes = 0;
+    for (const ch of line) {
+      const n = new TextEncoder().encode(ch).length;
+      if (bytes + n > 74) { out.push(cur); cur = ' '; bytes = 1; }
+      cur += ch; bytes += n;
+    }
+    return [...out, cur].join('\r\n');
+  };
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Zaplout//Akce party//CS', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:${e.id}@zaplout`, `DTSTAMP:${d(Date.now())}`, `DTSTART:${d(c.start)}`, `DTEND:${d(c.end)}`,
+    `SUMMARY:${tx(c.title)}`, c.place ? `LOCATION:${tx(c.place)}` : '',
+    Number.isFinite(c.lat) ? `GEO:${c.lat.toFixed(5)};${c.lng.toFixed(5)}` : '',
+    `DESCRIPTION:${tx(c.desc)}`, `URL:${APP_URL}`,
+    // Dvě připomínky: hodinu předem (vyrazit) a ráno v den akce, pokud je večer.
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT1H', `DESCRIPTION:${tx('Za hodinu: ' + c.title)}`, 'END:VALARM',
+    ...(new Date(c.start).getHours() >= 17 ? ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT8H', `DESCRIPTION:${tx('Dneska večer: ' + c.title)}`, 'END:VALARM'] : []),
+    'END:VEVENT', 'END:VCALENDAR',
+  ].filter(Boolean).map(fold).join('\r\n');
+}
+function googleCalUrl(e) {
+  const c = eventForCal(e);
+  const d = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: c.title, dates: `${d(c.start)}/${d(c.end)}`, details: c.desc, location: c.place, ctz: 'Europe/Prague' });
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+async function addToCalendar(e, alt) {
+  // Android → Google Kalendář (soubor .ics tam neumí otevřít každý telefon). iPhone, Mac, Outlook → .ics.
+  const google = alt ? !isAndroid() : isAndroid();
+  if (google) { window.open(googleCalUrl(e), '_blank', 'noopener'); return; }
+  const ics = icsFor(e);
+  const name = `zaplout-${(pubById(e.pubId)?.name || 'akce').toLowerCase().normalize('NFD').replace(/[^\w]+/g, '-')}.ics`;
+  const file = new File([ics], name, { type: 'text/calendar' });
+  // iPhone: sdílení souboru nabídne rovnou „Kalendář“; jinde obyčejné stažení, které kalendář otevře.
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent) && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (err) { if (err?.name === 'AbortError') return; }
+  }
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent)) { location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); return; }
+  const url = URL.createObjectURL(file);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Otevři stažený soubor – akce se přidá do kalendáře i s upozorněním.');
+}
+
 async function eventAction(btn) {
   const card = btn.closest('[data-ev]');
   const e = (state.events || []).find(x => x.id === card?.dataset.ev);
   if (!e) return;
   const me = state.user.uid, act = btn.dataset.evact;
+  if (act === 'cal' || act === 'cal-alt') return addToCalendar(e, act === 'cal-alt');
   try {
-    if (act === 'join') { await store.joinEvent(e.id, me, true); haptic([10, 40, 10]); toast('Jsi tam. Na zdraví! 🍻'); }
+    if (act === 'join') { await store.joinEvent(e.id, me, true); haptic([10, 40, 10]); toast('Jsi tam. Na zdraví! 🍻 Přidej si to do kalendáře 📆'); }
     if (act === 'leave') {
       if (!(await confirmDialog('Nakonec nejdeš?', 'Nejdu', { tone: 'ok', cancel: 'Jdu' }))) return;
       await store.joinEvent(e.id, me, false);
@@ -1146,7 +1320,11 @@ function renderChips() {
   const tags = FILTER_TAGS.map(t => `<button class="chip" data-tag="${esc(t)}" aria-pressed="${f.tags.has(t)}">${esc(t)}</button>`).join('');
   const friends = `<button class="chip" data-friends aria-pressed="${f.friends}">👥 Od přátel</button>`;
   const quiz = `<button class="chip" data-quiz aria-pressed="${f.quiz}">🧠 Kvízy</button>`;
-  $('#chips').innerHTML = levels + quiz + types + tags + (isGuest() ? '' : friends);
+  const mb = myBeers();
+  const mine = mb.length
+    ? `<button class="chip" data-mine aria-pressed="${sameSet(f.beers, new Set(mb))}" title="${esc(mb.join(', '))}">⭐ Moje piva</button>`
+    : f.beers.size ? `<button class="chip" data-mine aria-pressed="true">🍺 ${esc([...f.beers][0])}${f.beers.size > 1 ? ` +${f.beers.size - 1}` : ''} ✕</button>` : '';
+  $('#chips').innerHTML = mine + levels + quiz + types + tags + (isGuest() ? '' : friends);
   updateChipNav();
 }
 
@@ -1192,15 +1370,47 @@ function readSafeArea() {
 function measureSheet() {
   const sheet = $('#sheet');
   if (isDesktop()) { sheet.style.height = ''; sheet.style.transform = ''; return; }
-  const H = innerHeight;
+  // Spodní lišta zabírá kus obrazovky – panel sedí nad ní.
+  const nav = navHeight();
+  const H = innerHeight - nav;
   const top = 72 + safeTop; // celý panel končí těsně pod vyhledáváním
   sheetGeo.h = H - top;
   sheet.style.height = sheetGeo.h + 'px';
+  sheet.style.bottom = nav + 'px';
   sheetGeo.pos = {
     full: 0,
-    half: Math.max(0, sheetGeo.h - Math.round(H * 0.52)),
-    peek: sheetGeo.h - (132 + safeBottom),
+    half: Math.max(0, sheetGeo.h - Math.round(innerHeight * 0.48)),
+    peek: sheetGeo.h - (nav ? 112 : 132 + safeBottom),
   };
+}
+
+function navHeight() {
+  const n = $('#bnav');
+  return n && !isDesktop() && getComputedStyle(n).display !== 'none' ? n.offsetHeight : 0;
+}
+// Spodní lišta: co je zrovna „aktivní“ a odznaky novinek.
+function renderNav() {
+  const nav = $('#bnav');
+  if (!nav) return;
+  const pageOpen = $('#page').classList.contains('open') && state.page === 'social';
+  const active = pageOpen ? (state.socialTab === 'events' ? 'events' : 'people')
+    : $('#sheet').dataset.snap === 'peek' && $('#views').dataset.view === 'list' ? 'map' : 'list';
+  for (const b of $$('[data-nav]', nav)) b.classList.toggle('is-active', b.dataset.nav === active);
+  const guest = !state.user || isGuest();
+  const inv = guest ? 0 : pendingInvites().length;
+  const ppl = guest ? 0 : unreadChats().length + incomingRequests().length;
+  const set = (k, n) => { const b = $(`[data-nav="${k}"] .bnav__badge`, nav); b.hidden = !n; b.textContent = n; };
+  set('events', inv); set('people', ppl);
+}
+function navGo(where) {
+  if (where === 'add') return $('#addBtn').click();
+  if (where === 'events') return openSocial('events');
+  if (where === 'people') return openSocial(state.socialTab && state.socialTab !== 'events' ? state.socialTab : 'friends');
+  if ($('#page').classList.contains('open')) closeModal('page');
+  if ($('#views').dataset.view === 'detail') closeDetail();
+  if (where === 'map') setSnap('peek');
+  if (where === 'list') setSnap($('#sheet').dataset.snap === 'peek' ? 'half' : 'full');
+  renderNav();
 }
 
 function setSheetY(y, animate) {
@@ -1217,6 +1427,7 @@ function setSnap(snap) {
   document.body.classList.toggle('sheet-full', snap === 'full' && !isDesktop());
   if (isDesktop()) return;
   setSheetY(sheetGeo.pos[snap], true);
+  renderNav();
 }
 function updateSheetVis() {
   if (isDesktop()) return;
@@ -2132,6 +2343,16 @@ function renderProfilePage(keepForm) {
     </div>
     <p class="fine prof__points">Body: hospoda ${POINTS.pub}, ověření ceny ${POINTS.verify}, hodnocení ${POINTS.rating}, jídlo ${POINTS.food}.</p>
 
+    ${(() => {
+      const beers = (p.beers || []).filter(b => typeof b === 'string');
+      if (!own && !beers.length) return '';
+      return `<section class="section">
+        <div class="section__head"><span class="label">${own ? '⭐ Moje piva' : '⭐ Pije'}</span>${own ? '<button class="linkbtn" data-myb>Upravit</button>' : ''}</div>
+        ${beers.length ? `<div class="fp__chips">${beers.map(b => `<span class="chip chip--flat">${esc(b)}</span>`).join('')}</div>`
+          : '<p class="fine">Nastav si oblíbená piva – filtr „⭐ Moje piva“ ti pak ukáže jen hospody, kde je čepují.</p>'}
+      </section>`;
+    })()}
+
     ${own ? friendsSectionHtml() : ''}
 
     <section class="section">
@@ -2503,6 +2724,7 @@ function renderDock() {
   $('#dockFab').innerHTML = `<span class="dock__icon">👥</span>${news ? `<b class="dock__badge">${news}</b>` : online.length ? `<i class="online-dot"></i>` : ''}`;
   $('#dockFab').setAttribute('aria-label', `Parta${news ? ` (${news} novinek)` : ''}`);
   if (state.page === 'social') renderSocial(true);
+  renderNav();
 }
 /* Akce nahoře uprostřed mapy – hlavní „co se dneska děje“. */
 function renderEvbar() {
@@ -3152,6 +3374,7 @@ function openModal(id) {
   const m = $('#' + id);
   if (!m.classList.contains('open')) pushLayer({ type: 'modal', id });
   m.classList.add('open');
+  renderNav();
   // Fokus do okna (pokud si ho okno nenastaví samo), ať funguje klávesnice i čtečka obrazovky.
   setTimeout(() => {
     if (!m.contains(document.activeElement)) (m.querySelector('[data-autofocus]') || m.querySelector('.modal__card ' + FOCUSABLE))?.focus({ preventScroll: true });
@@ -3199,6 +3422,7 @@ function bindPages() {
     if (qr) { sendChat(qr.dataset.quick); return; }
     const fb = t.closest('[data-friend]');
     if (fb) { friendAction(fb); return; }
+    if (t.closest('[data-myb]')) { openMyBeers(); return; }
     const pfb = t.closest('[data-pf]');
     if (pfb) { state.peopleFilter = pfb.dataset.pf; state.adminTab = 'people'; renderAdmin(); return; }
     const evb = t.closest('[data-evact]');
@@ -3280,6 +3504,7 @@ function bindUi() {
   $('#chatsBtn').onclick = () => openSocial('chats');
   $('#dockPeople').onclick = () => openSocial('friends');
   $('#dockEvents').onclick = () => openSocial('events');
+  $('#bnav').onclick = ev => { const b = ev.target.closest('[data-nav]'); if (b) navGo(b.dataset.nav); };
   $('#evbar').onclick = ev => {
     const b = ev.target.closest('[data-evbar], [data-evbar-ev]');
     if (!b) return;
@@ -3341,9 +3566,12 @@ function bindUi() {
   $('#filters').addEventListener('click', e => {
     const t = e.target, f = state.filters;
     if (t.closest('[data-close]')) { closeModal('filters'); return; }
-    const b = t.closest('[data-fsort],[data-flevel],[data-ftype],[data-ftag]');
+    if (t.closest('[data-fmybeers]')) { closeModal('filters'); openMyBeers(); return; }
+    const b = t.closest('[data-fsort],[data-flevel],[data-ftype],[data-ftag],[data-fbeer],[data-fmine]');
     if (!b) return;
     const d = b.dataset;
+    if (d.fbeer) f.beers.has(d.fbeer) ? f.beers.delete(d.fbeer) : f.beers.add(d.fbeer);
+    if (d.fmine) f.beers = sameSet(f.beers, new Set(myBeers())) ? new Set() : new Set(myBeers());
     if (d.fsort) f.sort = d.fsort;
     if (d.flevel) { const n = Number(d.flevel); f.level = f.level === n ? null : n; }
     if (d.ftype) f.type = f.type === d.ftype ? null : d.ftype;
@@ -3356,7 +3584,7 @@ function bindUi() {
     if (e.target.id === 'fpQuiz') { state.filters.quiz = e.target.checked; filtersChanged(); }
   });
   $('#fpReset').onclick = () => {
-    Object.assign(state.filters, { level: null, type: null, friends: false, quiz: false, sort: 'near' });
+    Object.assign(state.filters, { level: null, type: null, friends: false, quiz: false, sort: 'near', beers: new Set() });
     state.filters.tags.clear();
     filtersChanged();
   };
@@ -3368,6 +3596,11 @@ function bindUi() {
     if (b.dataset.type) f.type = f.type === b.dataset.type ? null : b.dataset.type;
     if (b.dataset.tag) f.tags.has(b.dataset.tag) ? f.tags.delete(b.dataset.tag) : f.tags.add(b.dataset.tag);
     if ('quiz' in b.dataset) f.quiz = !f.quiz;
+    if ('mine' in b.dataset) {
+      const mb = new Set(myBeers());
+      f.beers = !mb.size || sameSet(f.beers, mb) ? new Set() : mb;
+      if (f.beers.size && !visiblePubs().length) toast('Tvoje piva tu zatím nikdo nezapsal. Zkus oddálit mapu nebo upravit výběr.');
+    }
     if ('friends' in b.dataset) {
       f.friends = !f.friends;
       if (f.friends && !friendIds().size) toast('Zatím nemáš žádné přátele. Přidáš je v profilu.');

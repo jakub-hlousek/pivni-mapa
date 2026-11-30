@@ -84,7 +84,9 @@ service cloud.firestore {
       // Svůj profil upravuje každý sám, správce smí do všech (reset přezdívky, smazání fotky).
       // Odznaky „zakladatel“ a „majitel“ nastavuje jen správce.
       allow create, update: if member() && (uid == request.auth.uid || admin())
-        && request.resource.data.keys().hasOnly(['name', 'color', 'createdAt', 'founder', 'bio', 'photo', 'nameChangedAt', 'role', 'lastSeen'])
+        && request.resource.data.keys().hasOnly(['name', 'color', 'createdAt', 'founder', 'bio', 'photo', 'nameChangedAt', 'role', 'lastSeen', 'beers'])
+        // Oblíbená piva (značky) pro rychlý filtr „Moje piva“.
+        && (!('beers' in request.resource.data) || (request.resource.data.beers is list && request.resource.data.beers.size() <= 12))
         && okText(request.resource.data.name, 24)
         && request.resource.data.name.size() > 0
         && okOptText(request.resource.data, 'color', 9)

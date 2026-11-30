@@ -1,16 +1,16 @@
 /*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
 // Zaplout – service worker: rychlé načtení a provoz bez signálu.
-const VERSION = 'pm-37';
+const VERSION = 'pm-39';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const TILES = 'pm-tiles'; // mapové dlaždice přežívají aktualizace aplikace
-const MAX_TILES = 800;
+const MAX_TILES = 1500; // zhruba Praha a okolí v detailu, desítky MB
 
 const PRECACHE = [
   './',
   'index.html',
-  'styles.css?v=28',
-  'app.js?v=32',
+  'styles.css?v=30',
+  'app.js?v=34',
   'store.js?v=17',
   'firebase-config.js?v=5',
   'manifest.webmanifest',
@@ -34,6 +34,7 @@ self.addEventListener('activate', e => {
   })());
 });
 
+let tileHits = 0;
 async function trim(cacheName, max) {
   const c = await caches.open(cacheName);
   const keys = await c.keys();
@@ -82,7 +83,9 @@ self.addEventListener('fetch', e => {
 
   // Mapa: dlaždice, styl a písmena.
   if (url.hostname === 'tiles.openfreemap.org') {
-    e.respondWith(staleWhileRevalidate(req, TILES).finally(() => trim(TILES, MAX_TILES)));
+    e.respondWith(staleWhileRevalidate(req, TILES));
+    // Úklid starých dlaždic jen občas – procházet celou mezipaměť při každé dlaždici je zbytečně drahé.
+    if (++tileHits % 60 === 0) e.waitUntil(trim(TILES, MAX_TILES));
     return;
   }
 
