@@ -1,33 +1,116 @@
-Zaplout — pivní mapa od chábrů
+ZAPLOUT — LICENČNÍ PODMÍNKY
 Copyright (c) 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena.
 
-Kód, design, logo „zaplout“ a texty aplikace jsou autorským dílem
-truffyx (Jakub Hloušek). Zveřejnění na GitHubu NEZNAMENÁ udělení licence.
-
-Bez předchozího písemného souhlasu autora je zakázáno:
-  • kopírovat, upravovat, šířit nebo znovu publikovat kód či jeho části,
-  • provozovat kopii aplikace nebo z ní odvozenou aplikaci,
-  • používat logo, grafiku a texty aplikace,
-  • hromadně stahovat a dále používat obsah databáze aplikace.
-
-Příspěvky uživatelů (fotky, hodnocení, ceny, texty) zůstávají jejich
-autorům; přidáním do aplikace souhlasí s jejich zobrazením v aplikaci.
-
-Knihovny, písma a mapová data třetích stran mají vlastní licence
-(MapLibre GL JS – BSD-3, OpenStreetMap – ODbL, Archivo Black a
-Plus Jakarta Sans – SIL OFL, Wikimedia Commons – licence u každé fotky).
-
-Prohlížet kód pro osobní poučení je dovoleno.
-Kontakt pro svolení: github.com/jakub-hlousek
+Zaplout vymyslel, navrhl a vlastní truffyx (Jakub Hloušek), dále jen „autor“.
+Kód je na GitHubu veřejně, aby se dal prohlédnout – ne aby se dal vzít.
+Máš nápad, chceš něco podobného, nebo s námi chceš spolupracovat?
+Ozvi se nejdřív autorovi. Rádi se domluvíme (viz bod 7).
 
 -------------------------------------------------------------------------
+1. CO JE CHRÁNĚNO
+-------------------------------------------------------------------------
+„Dílem“ se rozumí všechno, co autor pro Zaplout vytvořil:
+  • zdrojový kód (HTML, CSS, JavaScript, pravidla databáze, skripty),
+  • vzhled a uživatelské rozhraní, rozvržení obrazovek a jejich chování,
+  • logo „zaplout“, ikony, grafika a náhledové obrázky,
+  • texty, slogany a názvy funkcí (např. „Svolat partu“, „Od chábrů, chábrům“),
+  • databáze aplikace jako celek – její struktura a obsah, který byl
+    se značným úsilím shromážděn a ověřen (hospody, ceny, hodnocení).
 
+Dílo je chráněno autorským zákonem č. 121/2000 Sb.; databáze navíc zvláštním
+právem pořizovatele databáze (§ 88 a násl. téhož zákona). Ochrana vzniká
+sama, bez registrace. Název „Zaplout“ zatím není registrovaná ochranná známka;
+autor jej užívá jako označení své služby a vyhrazuje si právo ji zapsat.
+
+-------------------------------------------------------------------------
+2. CO SMÍŠ I BEZ PTANÍ
+-------------------------------------------------------------------------
+  • používat aplikaci Zaplout tak, jak běží na adrese autora,
+  • prohlížet zdrojový kód a učit se z něj pro vlastní potřebu,
+  • sdílet odkaz na Zaplout a snímky obrazovky (recenze, článek, příspěvek
+    na sociálních sítích) s uvedením názvu „Zaplout“,
+  • nahlásit chybu nebo navrhnout vylepšení (viz bod 7).
+
+-------------------------------------------------------------------------
+3. CO NESMÍŠ BEZ PÍSEMNÉHO SOUHLASU AUTORA
+-------------------------------------------------------------------------
+  • kopírovat, upravovat, překládat nebo znovu zveřejňovat kód či jeho části,
+  • spouštět vlastní kopii aplikace nebo aplikaci z ní odvozenou
+    (včetně „forku“ na GitHubu za účelem provozu),
+  • napodobit vzhled, logo nebo texty tak, že by si to někdo mohl splést
+    se Zaplout, a používat název „Zaplout“ pro jinou službu,
+  • hromadně stahovat obsah databáze (scraping, roboti, kopírování přes
+    rozhraní Firebase) nebo jej dál šířit či prodávat,
+  • používat dílo nebo databázi k trénování modelů umělé inteligence,
+  • obcházet zabezpečení, pravidla databáze nebo omezení aplikace.
+
+Fork na GitHubu, který vznikne jen tlačítkem a nebude se provozovat ani šířit,
+autor toleruje; to ale neznamená udělení licence.
+
+-------------------------------------------------------------------------
+4. PŘÍSPĚVKY UŽIVATELŮ
+-------------------------------------------------------------------------
+Fotky, hodnocení, ceny a texty patří tomu, kdo je přidal. Přidáním do aplikace
+jejich autor uděluje bezplatné a nevýhradní svolení, aby se zobrazovaly
+v Zaplout a v náhledech sdílených z Zaplout. Smazání svého obsahu si může
+kdykoli vyžádat u správce. Nikdo nesmí přidávat obsah, ke kterému nemá práva.
+
+-------------------------------------------------------------------------
+5. CIZÍ SOUČÁSTI
+-------------------------------------------------------------------------
+Zaplout používá díla třetích stran pod jejich vlastními licencemi; tyto
+podmínky se na ně nevztahují:
+  • MapLibre GL JS – licence BSD-3-Clause,
+  • mapová data © přispěvatelé OpenStreetMap – ODbL, dlaždice OpenFreeMap,
+  • písma Archivo Black a Plus Jakarta Sans – SIL Open Font License 1.1,
+  • fotky z Wikimedia Commons – licence a autor uvedeni u každé fotky,
+  • Google Firebase – podmínky společnosti Google.
+
+-------------------------------------------------------------------------
+6. ODPOVĚDNOST A PORUŠENÍ
+-------------------------------------------------------------------------
+Aplikace se poskytuje „tak, jak je“, bez záruky. Ceny a informace zadávají
+uživatelé a nemusí být přesné.
+
+Kdo podmínky poruší, ztrácí jakékoli svolení k užívání díla. Autor může
+požadovat ukončení porušování, odstranění kopií a náhradu škody podle
+českého práva. Tyto podmínky se řídí právem České republiky.
+
+-------------------------------------------------------------------------
+7. SPOLUPRÁCE – OZVI SE
+-------------------------------------------------------------------------
+Autor je otevřený spolupráci: Zaplout pro vaši partu nebo město, propojení
+s hospodou, pivovarem či akcí, nový nápad, design nebo pomoc s vývojem.
+Než cokoli zkopíruješ nebo postavíš podobného, napiš – většinou se dá
+domluvit férová spolupráce nebo licence.
+
+  Kontakt: github.com/jakub-hlousek (zpráva nebo issue v repozitáři)
+  Do zprávy napiš: kdo jsi, co chceš udělat a pro koho.
+
+=========================================================================
+
+ZAPLOUT — LICENCE (ENGLISH SUMMARY)
 Copyright (c) 2026 truffyx (Jakub Hloušek). All rights reserved.
 
-The source code, design, the "zaplout" logo and the texts of this app are
-the work of truffyx (Jakub Hloušek). Publishing on GitHub does NOT grant
-any licence. No permission is granted to copy, modify, distribute, host or
-create derivative works without prior written consent of the author.
-User contributions (photos, ratings, prices, texts) remain their authors'.
-Third-party libraries, fonts and map data are under their own licences.
-Viewing the code for personal learning is permitted.
+Zaplout was created and is owned by truffyx (Jakub Hloušek). The source code,
+design, user interface, logo, graphics, texts and the app's database are
+protected by Czech copyright law (Act No. 121/2000 Coll.), including the
+sui generis database right. The source is public for viewing only.
+
+Allowed without asking: using the app, reading the code for personal
+learning, sharing links and screenshots with credit, reporting issues.
+
+Not allowed without the author's written consent: copying, modifying or
+republishing the code; running a copy or derivative of the app; imitating
+the branding or using the name "Zaplout" for another service; scraping or
+redistributing the database; using the work to train AI models; bypassing
+security or database rules.
+
+User contributions remain their authors'; by posting, they grant Zaplout a
+free, non-exclusive permission to display them. Third-party components keep
+their own licences (MapLibre – BSD-3, OpenStreetMap – ODbL, fonts – SIL OFL,
+Wikimedia Commons – per file). Provided "as is", without warranty. Governed
+by the laws of the Czech Republic.
+
+Want to build something with Zaplout or collaborate? Get in touch first:
+github.com/jakub-hlousek — most things can be agreed fairly.

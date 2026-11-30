@@ -1313,3 +1313,5 @@ body:has(.modal.open) .tour { opacity: 0; pointer-events: none; }
 @media (min-width: 900px) {
   .tour { left: auto; right: auto; bottom: 24px; left: calc(16px + var(--panel-w) + 24px); width: 380px; margin: 0; }
 }
+.legal__collab { padding: 14px 16px; border-radius: 18px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.legal__collab p:last-child { margin-bottom: 0; }

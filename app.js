@@ -3256,6 +3256,11 @@ function openLegal() {
       <p><a href="https://github.com/jakub-hlousek/pivni-mapa/blob/main/LICENSE" target="_blank" rel="noopener">Celé licenční podmínky (LICENSE) ↗</a></p>
       <p class="fine">Název „Zaplout“ není registrovaná ochranná známka.</p>
     </section>
+    <section class="legal__collab">
+      <h3>🤝 Chceš spolupracovat?</h3>
+      <p>Zaplout pro vaši partu nebo město, propojení s hospodou, pivovarem nebo akcí, nápad na funkci, pomoc s designem či vývojem – ozvi se. Než cokoli zkopíruješ nebo postavíš podobného, napiš. Většinou se dá domluvit férová spolupráce.</p>
+      <p><a href="https://github.com/jakub-hlousek" target="_blank" rel="noopener">Napsat truffyxovi přes GitHub ↗</a></p>
+    </section>
     <section>
       <h3>Příspěvky party</h3>
       <p>Fotky, hodnocení, ceny a texty patří tomu, kdo je přidal. Přidáním souhlasíš, že se zobrazí ostatním v aplikaci. Kdo chce něco svého smazat, napíše správci.</p>
