@@ -1332,3 +1332,15 @@ body:has(.modal.open) .tour { opacity: 0; pointer-events: none; }
 .pm-install b { font-size: 14px; }
 .pm-install small { font-size: 12px; color: var(--ink-3); }
 .pm-install i { font-style: normal; font-size: 18px; }
+
+/* Korunka majitele nad profilovkou */
+.avatar.is-owner, #meBtn.is-owner { position: relative; overflow: visible; }
+.avatar.is-owner img, #meBtn.is-owner img { border-radius: 50%; }
+.avatar .crown, #meBtn .crown {
+  position: absolute; left: 50%; top: 0; transform: translate(-50%, -62%) rotate(-12deg); z-index: 1;
+  font-size: max(11px, .5em); font-style: normal; line-height: 1; pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .35));
+}
+.avatar--xs .crown { font-size: 10px; transform: translate(-50%, -70%) rotate(-12deg); }
+.avatar--xl .crown { font-size: 34px; transform: translate(-30%, -58%) rotate(-14deg); }
+#meBtn .crown { font-size: 16px; }

@@ -1395,7 +1395,8 @@ function renderAvatar() {
   b.style.setProperty('--c', safeColor(p.color));
   const photo = safePhoto(p.photo);
   b.classList.toggle('has-photo', !!photo);
-  b.innerHTML = photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : esc(initial(p.name));
+  b.innerHTML = (photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : esc(initial(p.name))) + crownHtml(p);
+  b.classList.toggle('is-owner', p.role === 'owner');
   const n = incomingRequests().length + unreadChats().length;
   b.parentElement.classList.toggle('has-badge', n > 0);
   b.setAttribute('aria-label', n ? `Profil (${n} ${plural(n, 'novinka', 'novinky', 'novinek')})` : 'Profil');
@@ -2295,8 +2296,10 @@ const safePhoto = u => (typeof u === 'string'
 function avatarHtml(uid, cls = '', profile) {
   const p = profile || profileOf(uid);
   const photo = safePhoto(p.photo);
-  return `<span class="avatar ${cls}${photo ? ' has-photo' : ''}" style="--c:${safeColor(p.color)}">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : esc(initial(p.name))}</span>`;
+  return `<span class="avatar ${cls}${photo ? ' has-photo' : ''}${p.role === 'owner' ? ' is-owner' : ''}" style="--c:${safeColor(p.color)}">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : esc(initial(p.name))}${crownHtml(p)}</span>`;
 }
+// Korunka nad profilovkou majitele (truffyx).
+const crownHtml = p => (p?.role === 'owner' ? '<i class="crown" title="Majitel Zaplout" aria-label="Majitel">👑</i>' : '');
 
 let globalStats = null;
 async function loadGlobalStats(force) {
