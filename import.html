@@ -82,6 +82,7 @@
       } catch (err) {
         console.error(err);
         msg.textContent = 'Chyba: ' + (err.code || err.message);
+      } finally {
         go.disabled = false;
       }
     }
