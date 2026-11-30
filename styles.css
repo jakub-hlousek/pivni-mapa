@@ -50,7 +50,7 @@ body[data-screen="loading"] .layout { visibility: hidden; }
 .mapwrap { grid-area: map; position: relative; isolation: isolate; }
 #map { position: absolute; inset: 0; background: var(--paper-2); }
 .leaflet-container { font-family: var(--sans); background: var(--paper); }
-.leaflet-tile-pane { filter: grayscale(1) sepia(.2) contrast(1.06) brightness(1.04); mix-blend-mode: multiply; }
+.leaflet-tile-pane { filter: grayscale(1) sepia(.22) contrast(.92) brightness(1.1); mix-blend-mode: multiply; }
 .leaflet-control-attribution { background: transparent !important; font-size: 10px; color: var(--ink-3); }
 .leaflet-control-attribution a { color: var(--ink-2); }
 .leaflet-bottom { bottom: 22px; }

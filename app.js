@@ -122,9 +122,9 @@ function enterApp() {
 /* ---------- Mapa ---------- */
 function initMap() {
   map = L.map('map', { zoomControl: false }).setView(DEFAULT_VIEW, 14);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-    maxZoom: 20, subdomains: 'abcd',
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · © <a href="https://carto.com/">CARTO</a>',
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
   map.on('moveend', () => { if (!state.pos) renderList(); });
 }
