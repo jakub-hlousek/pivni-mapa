@@ -1321,3 +1321,14 @@ body:has(.modal.open) .tour { opacity: 0; pointer-events: none; }
 .sortbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .sortbar .muted { font-size: 12.5px; margin-right: 2px; }
 .chip--xs { height: 30px; padding: 0 11px; font-size: 12.5px; }
+.pm-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; }
+.pm-foot .linkbtn { font-size: 13.5px; }
+/* Instalace appky: oddělená karta s ikonou, ať je jasné, že jde o appku na plochu */
+.pm-install { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 4px; padding: 10px 14px 10px 10px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--ink); text-align: left; font: inherit; cursor: pointer; border-radius: 16px; border-top: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); transition: transform .2s var(--spring); }
+.pm-install[hidden] { display: none; }
+.pm-install:active { transform: scale(.98); }
+.pm-install img { width: 36px; height: 36px; border-radius: 10px; flex: none; }
+.pm-install span { flex: 1; display: grid; line-height: 1.25; }
+.pm-install b { font-size: 14px; }
+.pm-install small { font-size: 12px; color: var(--ink-3); }
+.pm-install i { font-style: normal; font-size: 18px; }

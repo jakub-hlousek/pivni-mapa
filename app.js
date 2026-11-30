@@ -343,6 +343,9 @@ async function boot() {
     $('#installBtn').hidden = false;
   });
   addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Zaplout je na ploše. 🍺'); });
+  // iPhone neumí nabídku sám vyvolat – ukážeme tlačítko s návodem (jen když appka ještě není na ploše).
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !standalone) $('#installBtn').hidden = false;
   addEventListener('store-error', e => fail(e.detail));
   addEventListener('online', () => toast('Zase online.'));
   addEventListener('offline', () => toast('Jsi offline. Mapa jede z uložených dat.'));
@@ -3659,6 +3662,7 @@ function confirmDialog(text, okLabel = 'Smazat', { sub = '', tone = 'danger', ca
     $('#cfOk').textContent = okLabel;
     $('#cfOk').className = tone === 'ok' ? 'btn' : 'btn btn--danger';
     $('#confirm .btn[data-close]').textContent = cancel;
+    $('#confirm .btn[data-close]').hidden = !cancel; // jen informace s jedním tlačítkem
     openModal('confirm');
     const done = v => { closeModal('confirm'); $('#cfOk').onclick = null; $('#confirm').onclick = null; resolve(v); };
     $('#cfOk').onclick = () => done(true);
@@ -3746,8 +3750,14 @@ function bindUi() {
   $('#logoutBtn').onclick = () => { closeProfileMenu(); store.signOut().catch(fail); };
   $('#installBtn').onclick = async () => {
     const pr = state.installPrompt;
-    if (!pr) return;
     closeProfileMenu();
+    if (!pr) {
+      await confirmDialog('Zaplout na plochu iPhonu', 'Jasně', {
+        tone: 'ok', cancel: '',
+        sub: 'V Safari klepni dole na Sdílet (čtvereček se šipkou ⬆️), sjeď níž a vyber „Přidat na plochu“. Pak se Zaplout otevírá jako normální appka, přes celou obrazovku.',
+      });
+      return;
+    }
     pr.prompt();
     await pr.userChoice.catch(() => {});
     state.installPrompt = null;

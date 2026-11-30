@@ -49,7 +49,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="modulepreload" href="store.js?v=17">
-  <link rel="stylesheet" href="styles.css?v=36">
+  <link rel="stylesheet" href="styles.css?v=38">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="79"></div>
@@ -88,13 +88,19 @@
       <button class="btn" id="profileBtn">Můj profil</button>
       <div class="row">
         <button class="btn btn--ghost" id="chatsBtn">💬 Zprávy</button>
-        <button class="btn btn--ghost" id="tourBtn">💡 Jak to tu funguje</button>
-        <button class="btn btn--ghost" id="activityBtn">Aktivita</button>
+        <button class="btn btn--ghost" id="activityBtn">⚡ Aktivita</button>
       </div>
       <button class="btn btn--ghost" id="inviteBtn">🍻 Pozvat chábry</button>
       <button class="btn btn--ghost" id="adminBtn" hidden>👑 Správa webu</button>
-      <button class="btn btn--ghost" id="installBtn" hidden>Přidat Zaplout na plochu</button>
-      <button class="linkbtn" id="logoutBtn">Odhlásit se</button>
+      <button class="pm-install" id="installBtn" hidden>
+        <img src="icon-small.svg" alt="" width="36" height="36">
+        <span><b>Zaplout jako appka</b><small>Přidat ikonu na plochu telefonu</small></span>
+        <i aria-hidden="true">📲</i>
+      </button>
+      <div class="pm-foot">
+        <button class="linkbtn" id="tourBtn">💡 Jak to tu funguje</button>
+        <button class="linkbtn" id="logoutBtn">Odhlásit se</button>
+      </div>
     </div>
   </header>
 
@@ -356,6 +362,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=41"></script>
+  <script type="module" src="app.js?v=42"></script>
 </body>
 </html>
