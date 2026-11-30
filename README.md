@@ -1,5 +1,9 @@
 # Pivní mapa
 
+**Funkce:** vektorová mapa s názvy hospod a shlukováním, barvy podle ceny, hledání s překlepy, hodnocení party (trubky, obsluha, pěna, atmosféra, záchody) a vtipný verdikt, jídlo, sdílení odkazem, dohledání podniků v OpenStreetMap, tmavý režim, instalace na plochu a provoz bez signálu.
+
+**Zabezpečení:** přihlášení přes Google, pravidla Firestore s kontrolou typů a délek všech polí, Content Security Policy, kontrola integrity knihovny mapy (SRI), veškerý text od uživatelů se vkládá ošetřený.
+
 Hospody, které prověřila naše parta. Otevřeš web a vidíš nejbližší ověřenou hospodu: jaký je to podnik, co čepují a za kolik.
 
 Funguje i bez Firebase v **ukázkovém režimu**, kdy se data ukládají jen v prohlížeči. Stačí otevřít `index.html` přes jakýkoli lokální server.

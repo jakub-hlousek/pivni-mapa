@@ -26,11 +26,19 @@ async function createFirebaseStore() {
     db = F.getFirestore(app);
   }
   const list = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  // Zápisy se okamžitě projeví v aplikaci (i bez signálu) a na server se odešlou na pozadí.
+  // Nečekáme na odpověď serveru, jinak by tlačítka bez signálu „visela“. Chyby hlásíme zpětně.
+  const bg = promise => {
+    promise.catch(err => dispatchEvent(new CustomEvent('store-error', { detail: err })));
+    return Promise.resolve();
+  };
+  const logErr = err => console.warn('Odběr dat:', err?.code || err);
 
   return {
     onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, name: u.displayName || '', email: u.email || '' } : null)),
     async signIn() {
       const provider = new A.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
       try {
         await A.signInWithPopup(auth, provider);
       } catch (e) {
@@ -47,7 +55,7 @@ async function createFirebaseStore() {
       const s = await F.getDoc(F.doc(db, 'profiles', uid));
       return s.exists() ? s.data() : null;
     },
-    saveProfile: (uid, data) => F.setDoc(F.doc(db, 'profiles', uid), data, { merge: true }),
+    saveProfile: (uid, data) => bg(F.setDoc(F.doc(db, 'profiles', uid), data, { merge: true })),
     onProfiles: (cb, onErr) => F.onSnapshot(F.collection(db, 'profiles'), s => {
       const map = {};
       s.forEach(d => { map[d.id] = d.data(); });
@@ -55,18 +63,23 @@ async function createFirebaseStore() {
     }, onErr),
 
     onPubs: (cb, onErr) => F.onSnapshot(F.collection(db, 'pubs'), s => cb(list(s)), onErr),
-    addPub: data => F.addDoc(F.collection(db, 'pubs'), data).then(r => r.id),
-    updatePub: (id, data) => F.updateDoc(F.doc(db, 'pubs', id), data),
-    deletePub: id => F.deleteDoc(F.doc(db, 'pubs', id)),
+    async addPub(data) {
+      const ref = F.doc(F.collection(db, 'pubs'));
+      await bg(F.setDoc(ref, data));
+      return ref.id;
+    },
+    updatePub: (id, data) => bg(F.updateDoc(F.doc(db, 'pubs', id), data)),
+    deletePub: id => bg(F.deleteDoc(F.doc(db, 'pubs', id))),
 
     onFood: (pubId, cb) => F.onSnapshot(F.collection(db, 'pubs', pubId, 'food'),
-      s => cb(list(s).sort((a, b) => b.createdAt - a.createdAt))),
-    addFood: (pubId, data) => F.addDoc(F.collection(db, 'pubs', pubId, 'food'), data),
-    deleteFood: (pubId, id) => F.deleteDoc(F.doc(db, 'pubs', pubId, 'food', id)),
+      s => cb(list(s).sort((a, b) => b.createdAt - a.createdAt)), logErr),
+    addFood: (pubId, data) => bg(F.setDoc(F.doc(F.collection(db, 'pubs', pubId, 'food')), data)),
+    deleteFood: (pubId, id) => bg(F.deleteDoc(F.doc(db, 'pubs', pubId, 'food', id))),
 
-    // Hodnocení party: jeden dokument na člověka (id = uid), dá se kdykoli změnit.
-    onRatings: (pubId, cb) => F.onSnapshot(F.collection(db, 'pubs', pubId, 'ratings'), s => cb(list(s))),
-    setRating: (pubId, uid, data) => F.setDoc(F.doc(db, 'pubs', pubId, 'ratings', uid), data, { merge: true }),
+    // Hodnocení party: jeden dokument na člověka (id = uid), dá se kdykoli změnit i zrušit.
+    onRatings: (pubId, cb) => F.onSnapshot(F.collection(db, 'pubs', pubId, 'ratings'), s => cb(list(s)), logErr),
+    setRating: (pubId, uid, data) => bg(F.setDoc(F.doc(db, 'pubs', pubId, 'ratings', uid), data, { merge: true })),
+    clearRating: (pubId, uid, key) => bg(F.setDoc(F.doc(db, 'pubs', pubId, 'ratings', uid), { [key]: F.deleteField(), at: Date.now() }, { merge: true })),
   };
 }
 
@@ -106,6 +119,7 @@ function createDemoStore() {
 
     onRatings: (pubId, cb) => watch(() => cb(Object.entries((state.ratings ||= {})[pubId] || {}).map(([id, r]) => ({ id, ...r })))),
     async setRating(pubId, uid, data) { ((state.ratings ||= {})[pubId] ||= {})[uid] = { ...(state.ratings[pubId][uid] || {}), ...data }; save(); },
+    async clearRating(pubId, uid, key) { const r = state.ratings?.[pubId]?.[uid]; if (r) { delete r[key]; r.at = Date.now(); save(); } },
   };
 }
 

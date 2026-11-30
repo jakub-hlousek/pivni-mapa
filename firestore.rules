@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // Pivní mapa – kdo smí co.
-// Číst a přidávat může každý přihlášený. Mazat jen svoje.
+// Číst a přidávat může každý přihlášený. Mazat jen svoje (správce cokoli).
+// Každé pole má kontrolu typu a délky, aby do databáze nešlo nic nečekaného.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -27,11 +28,37 @@ service cloud.firestore {
     function okText(v, max) {
       return v is string && v.size() <= max;
     }
+    function okOptText(d, key, max) {
+      return !(key in d) || okText(d[key], max);
+    }
+    function okTime(d, key) {
+      return !(key in d) || d[key] is int;
+    }
+    function okStar(d, key) {
+      return !(key in d) || (d[key] is int && d[key] >= 1 && d[key] <= 5);
+    }
 
     match /profiles/{uid} {
       allow read: if member();
+      // Odznak „zakladatel“ smí nastavit jen správce (Šimonův profil).
       allow write: if member() && asAuthor(uid)
-        && okText(request.resource.data.name, 24);
+        && okText(request.resource.data.name, 24)
+        && request.resource.data.name.size() > 0
+        && okOptText(request.resource.data, 'color', 9)
+        && okTime(request.resource.data, 'createdAt')
+        && (admin() || !('founder' in request.resource.data) || request.resource.data.founder == resource.data.founder);
+    }
+
+    function okPub(d) {
+      return okText(d.name, 60) && d.name.size() > 0
+        && d.lat is number && d.lat >= -90 && d.lat <= 90
+        && d.lng is number && d.lng >= -180 && d.lng <= 180
+        && okText(d.type, 20)
+        && d.tags is list && d.tags.size() <= 12
+        && d.taps is list && d.taps.size() <= 30
+        && okOptText(d, 'note', 200)
+        && okOptText(d, 'osm', 40)
+        && okTime(d, 'createdAt') && okTime(d, 'verifiedAt');
     }
 
     match /pubs/{pubId} {
@@ -39,36 +66,39 @@ service cloud.firestore {
       allow create: if member()
         && asAuthor(request.resource.data.addedBy)
         && asAuthor(request.resource.data.verifiedBy)
-        && okText(request.resource.data.name, 60)
-        && request.resource.data.lat is number
-        && request.resource.data.lng is number
-        && request.resource.data.taps is list
-        && request.resource.data.taps.size() <= 30;
+        && okPub(request.resource.data);
       // Ceny a nabídku může doplnit kdokoli z party. Polohu mění jen autor nebo správce.
       allow update: if member()
         && request.resource.data.addedBy == resource.data.addedBy
+        && request.resource.data.createdAt == resource.data.createdAt
         && (admin() || resource.data.addedBy == request.auth.uid
             || (request.resource.data.lat == resource.data.lat
                 && request.resource.data.lng == resource.data.lng))
         && (request.resource.data.verifiedBy == resource.data.verifiedBy
             || request.resource.data.verifiedBy == request.auth.uid)
-        && okText(request.resource.data.name, 60)
-        && okText(request.resource.data.note, 200)
-        && request.resource.data.taps.size() <= 30;
+        && okPub(request.resource.data);
       allow delete: if member() && (resource.data.addedBy == request.auth.uid || admin());
 
-      // Hodnocení party: jeden dokument na člověka, měnit smí jen svoje.
+      // Hodnocení party: jeden dokument na člověka, měnit smí jen svoje, známky 1–5.
       match /ratings/{uid} {
         allow read: if member();
         allow write: if member() && uid == request.auth.uid
-          && request.resource.data.keys().hasOnly(['pipe', 'service', 'foam', 'vibe', 'wc', 'at']);
+          && request.resource.data.keys().hasOnly(['pipe', 'service', 'foam', 'vibe', 'wc', 'at'])
+          && okStar(request.resource.data, 'pipe') && okStar(request.resource.data, 'service')
+          && okStar(request.resource.data, 'foam') && okStar(request.resource.data, 'vibe')
+          && okStar(request.resource.data, 'wc') && okTime(request.resource.data, 'at');
       }
 
       match /food/{foodId} {
         allow read: if member();
         allow create: if member()
           && request.resource.data.by == request.auth.uid
-          && okText(request.resource.data.dish, 60);
+          && okText(request.resource.data.dish, 60) && request.resource.data.dish.size() > 0
+          && okOptText(request.resource.data, 'note', 140)
+          && request.resource.data.verdict in ['up', 'down']
+          && (request.resource.data.price == null
+              || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 5000))
+          && okTime(request.resource.data, 'createdAt');
         allow delete: if member() && (resource.data.by == request.auth.uid || admin());
       }
     }

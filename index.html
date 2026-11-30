@@ -4,6 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Pivní mapa</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://*.firebaseapp.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://tiles.openfreemap.org https://photon.komoot.io https://cdn.jsdelivr.net https://www.gstatic.com https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; child-src 'self' blob:; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Pivní mapa">
+  <meta property="og:title" content="Pivní mapa">
+  <meta property="og:description" content="Hospody, které prověřila naše parta. Kde to je, co čepují a za kolik.">
+  <meta property="og:image" content="https://jakub-hlousek.github.io/pivni-mapa/icon-512.png">
+  <meta property="og:locale" content="cs_CZ">
+  <meta name="twitter:card" content="summary">
   <meta name="description" content="Hospody, které prověřila naše parta. Kde to je, co čepují a za kolik.">
   <meta name="theme-color" content="#F6F5F2" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#121114" media="(prefers-color-scheme: dark)">
@@ -18,10 +27,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
-  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap">
-  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+  <link rel="stylesheet" href="styles.css?v=14">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="icon.svg" alt="" width="84" height="84"><span>Pivní mapa</span></div>
@@ -172,7 +181,7 @@
     <div class="modal__card modal__card--sm" role="alertdialog" aria-modal="true">
       <h3 class="h-sub" id="cfText"></h3>
       <div class="row">
-        <button class="btn btn--ghost" data-close>Zpět</button>
+        <button class="btn btn--ghost" data-close data-autofocus>Zpět</button>
         <button class="btn btn--danger" id="cfOk">Smazat</button>
       </div>
     </div>
@@ -181,7 +190,7 @@
   <datalist id="beers"></datalist>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
-  <script type="module" src="app.js?v=16"></script>
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>

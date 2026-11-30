@@ -1,5 +1,5 @@
 // Pivní mapa – service worker: rychlé načtení a provoz bez signálu.
-const VERSION = 'pm-17';
+const VERSION = 'pm-18';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const TILES = 'pm-tiles'; // mapové dlaždice přežívají aktualizace aplikace
@@ -8,9 +8,9 @@ const MAX_TILES = 800;
 const PRECACHE = [
   './',
   'index.html',
-  'styles.css?v=13',
-  'app.js?v=16',
-  'store.js?v=7',
+  'styles.css?v=14',
+  'app.js?v=17',
+  'store.js?v=8',
   'firebase-config.js?v=5',
   'manifest.webmanifest',
   'icon.svg',
@@ -53,7 +53,7 @@ async function cacheFirst(req, cacheName) {
   const cached = await cache.match(req);
   if (cached) return cached;
   const res = await fetch(req);
-  if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
+  if (res && res.ok) cache.put(req, res.clone()); // jen plné (CORS) odpovědi, kvůli kontrole integrity
   return res;
 }
 
@@ -84,7 +84,7 @@ self.addEventListener('fetch', e => {
   }
 
   // Knihovny a písma s pevnou verzí v adrese.
-  if (url.hostname === 'unpkg.com' || url.hostname === 'fonts.gstatic.com'
+  if (url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'fonts.gstatic.com'
     || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))) {
     e.respondWith(cacheFirst(req, RUNTIME));
     return;

@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=7';
+import { createStore, isDemo } from './store.js?v=8';
 
 /* =========================================================
    Nastavení
@@ -123,9 +123,9 @@ function ratingsHtml(p, ratings) {
     return `<div class="rate">
       <div class="rate__head"><span class="rate__name">${c.icon} ${c.name}</span><span class="rate__avg">${a ? `${a.avg.toFixed(1).replace('.', ',')} · ${a.n}×` : ''}</span></div>
       <div class="rate__mugs" role="radiogroup" aria-label="${c.name}">
-        ${[1, 2, 3, 4, 5].map(v => `<button class="mug${v <= shown ? ' on' : ''}${mine[c.key] === v ? ' mine' : ''}" data-rate="${c.key}" data-val="${v}" data-pub="${esc(p.id)}" role="radio" aria-checked="${mine[c.key] === v}" aria-label="${v} z 5: ${c.labels[v - 1]}" title="${c.labels[v - 1]}">${MUG}</button>`).join('')}
+        ${[1, 2, 3, 4, 5].map(v => `<button class="mug${v <= shown ? ' on' : ''}${mine[c.key] === v ? ' mine' : ''}" data-rate="${c.key}" data-val="${v}" data-pub="${esc(p.id)}" role="radio" aria-checked="${mine[c.key] === v}" aria-label="${v} z 5: ${esc(c.labels[v - 1])}${mine[c.key] === v ? ' (klepnutím zrušíš)' : ''}" title="${esc(mine[c.key] === v ? 'Klepnutím hodnocení zrušíš' : c.labels[v - 1])}">${MUG}</button>`).join('')}
       </div>
-      <div class="rate__label${mine[c.key] ? ' is-mine' : ''}">${esc(label)}${mine[c.key] ? ' <span>· tvoje</span>' : ''}</div>
+      <div class="rate__label${mine[c.key] ? ' is-mine' : ''}">${esc(label)}${mine[c.key] ? ' <span>· tvoje (klepnutím zrušíš)</span>' : ''}</div>
     </div>`;
   }).join('')}</div>`;
 }
@@ -133,15 +133,32 @@ function ratingsHtml(p, ratings) {
 async function rate(btn) {
   if (!state.user) return;
   const pubId = btn.dataset.pub, key = btn.dataset.rate, val = Number(btn.dataset.val);
-  haptic(8);
+  const cat = RATINGS.find(c => c.key === key);
   const group = btn.parentElement;
+  const lbl = group.nextElementSibling;
+  // Klik na svoji už vybranou známku hodnocení v kategorii zruší.
+  const undo = btn.classList.contains('mine');
+  haptic(undo ? 4 : 8);
+  if (undo) {
+    const others = (state.ratings?.[pubId] || []).filter(r => r.id !== state.user.uid);
+    const a = averages(others)[key];
+    const shown = a ? Math.round(a.avg) : 0;
+    group.querySelectorAll('.mug').forEach((m, i) => {
+      m.classList.toggle('on', i < shown);
+      m.classList.remove('mine');
+      m.setAttribute('aria-checked', 'false');
+    });
+    if (lbl) { lbl.textContent = shown ? cat.labels[shown - 1] : 'Zatím nehodnoceno'; lbl.classList.remove('is-mine'); }
+    try { await store.clearRating(pubId, state.user.uid, key); } catch (err) { fail(err); }
+    return;
+  }
   group.querySelectorAll('.mug').forEach((m, i) => {
     m.classList.toggle('on', i < val);
     m.classList.toggle('mine', i === val - 1);
+    m.setAttribute('aria-checked', String(i === val - 1));
   });
   btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
-  const lbl = group.nextElementSibling;
-  if (lbl) { lbl.innerHTML = `${esc(RATINGS.find(c => c.key === key).labels[val - 1])} <span>· tvoje</span>`; lbl.classList.add('is-mine'); }
+  if (lbl) { lbl.innerHTML = `${esc(cat.labels[val - 1])} <span>· tvoje (klepnutím zrušíš)</span>`; lbl.classList.add('is-mine'); }
   try {
     await store.setRating(pubId, state.user.uid, { [key]: val, at: Date.now() });
   } catch (err) { fail(err); }
@@ -245,7 +262,10 @@ function refPoint() {
 }
 
 // Krátká vibrace na Androidu (iOS ji v prohlížeči nepodporuje, tam se nic nestane).
-const haptic = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* nepodporováno */ } };
+const haptic = (ms = 8) => {
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  try { navigator.vibrate?.(ms); } catch { /* nepodporováno */ }
+};
 
 // Hledání odolné vůči překlepům: „bachorka“ najde Báchorku, „brezak“ Březňák.
 function lev(a, b) {
@@ -311,6 +331,7 @@ async function boot() {
     $('#installBtn').hidden = false;
   });
   addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Pivní mapa je na ploše.'); });
+  addEventListener('store-error', e => fail(e.detail));
   addEventListener('online', () => toast('Zase online.'));
   addEventListener('offline', () => toast('Jsi offline. Mapa jede z uložených dat.'));
   const m = location.hash.match(/^#p=([\w-]+)/);
@@ -1481,9 +1502,15 @@ function openOnboarding(user) {
    Modály
    ========================================================= */
 let lastFocus;
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
 function openModal(id) {
   lastFocus = document.activeElement;
-  $('#' + id).classList.add('open');
+  const m = $('#' + id);
+  m.classList.add('open');
+  // Fokus do okna (pokud si ho okno nenastaví samo), ať funguje klávesnice i čtečka obrazovky.
+  setTimeout(() => {
+    if (!m.contains(document.activeElement)) (m.querySelector('[data-autofocus]') || m.querySelector('.modal__card ' + FOCUSABLE))?.focus({ preventScroll: true });
+  }, 60);
 }
 function closeModal(id) {
   $('#' + id).classList.remove('open');
@@ -1675,6 +1702,22 @@ function bindUi() {
   document.addEventListener('click', e => {
     const c = e.target.closest('[data-close]');
     if (c && c.closest('.modal')?.id === 'editor') closeModal('editor');
+  });
+  // Na mobilu posunout pole nad klávesnici.
+  document.addEventListener('focusin', e => {
+    if (isDesktop() || !e.target.matches('input, textarea, select') || e.target.closest('.searchbar')) return;
+    setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300);
+  });
+  // Tabulátor nevyskočí z otevřeného okna.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const m = $$('.modal.open').pop();
+    if (!m) return;
+    const items = $$(FOCUSABLE, m).filter(el => el.offsetParent !== null);
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   });
   document.addEventListener('keydown', e => {
     const typing = e.target.closest('input, textarea, select');
