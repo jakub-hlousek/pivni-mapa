@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Geist:wght@400..600&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body data-screen="loading">
 
@@ -49,6 +49,7 @@
         <div class="field"><span class="label">Tvoje barva</span><div class="swatches" id="pmSwatches"></div></div>
         <button class="btn">Uložit</button>
       </form>
+      <button class="btn btn--ghost" id="checkBtn" hidden>Zkontrolovat polohy hospod</button>
       <button class="linkbtn" id="logoutBtn">Odhlásit se</button>
     </div>
   </header>
@@ -132,6 +133,19 @@
     </div>
   </div>
 
+  <!-- Kontrola poloh (správce) -->
+  <div class="modal" id="checker">
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__card" role="dialog" aria-modal="true" aria-label="Kontrola poloh">
+      <button class="iconbtn x" data-close aria-label="Zavřít">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <h2 class="h-title" style="margin:0 44px 14px 0">Kontrola poloh</h2>
+      <div id="checkBody" class="stack"></div>
+      <p class="fine" style="margin-top:14px">Porovnává se s OpenStreetMap. Data © přispěvatelé OpenStreetMap.</p>
+    </div>
+  </div>
+
   <!-- Potvrzení (místo systémového confirm) -->
   <div class="modal" id="confirm">
     <div class="modal__backdrop" data-close></div>
@@ -148,6 +162,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=10"></script>
 </body>
 </html>

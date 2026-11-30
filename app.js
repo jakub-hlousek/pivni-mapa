@@ -676,6 +676,47 @@ function foodHtml(f, i) {
 }
 
 /* =========================================================
+   OpenStreetMap: dohledání podniků (Photon, bez klíče)
+   ========================================================= */
+const OSM_TYPES = { pub: 'Hospoda', biergarten: 'Hospoda', bar: 'Bar', nightclub: 'Bar', cafe: 'Bar', restaurant: 'Restaurace', fast_food: 'Restaurace' };
+const STRIP = /^(hostinec|hospoda|hospůdka|hospudka|restaurace|pivnice|pivovar|bar|pub|beer\s*&\s*burger)\s+/;
+const coreName = s => norm(s).replace(STRIP, '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+
+async function osmSearch(query, near, { limit = 8, radius = 5000 } = {}) {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${near.lat}&lon=${near.lng}&limit=${limit}&osm_tag=amenity`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('osm ' + res.status);
+  const data = await res.json();
+  return data.features
+    .map(f => {
+      const pr = f.properties;
+      const lat = f.geometry.coordinates[1], lng = f.geometry.coordinates[0];
+      const street = [pr.street, pr.housenumber].filter(Boolean).join(' ');
+      return {
+        name: pr.name || '', lat, lng, kind: pr.osm_value,
+        type: OSM_TYPES[pr.osm_value] || null,
+        address: [street, pr.district || pr.locality || pr.city].filter(Boolean).join(', '),
+        id: `${pr.osm_type}${pr.osm_id}`,
+        dist: distance(near, { lat, lng }),
+      };
+    })
+    .filter(r => r.name && r.dist <= radius)
+    .sort((a, b) => a.dist - b.dist);
+}
+
+// Nejlepší shoda jména v okolí (pro kontrolu poloh).
+function bestMatch(name, results) {
+  const n = coreName(name);
+  if (!n) return null;
+  return results.find(r => {
+    const m = coreName(r.name);
+    return m && (m === n || m.includes(n) || n.includes(m));
+  }) || null;
+}
+
+/* =========================================================
    Přidání, úprava, přesun
    ========================================================= */
 function startPlacing(mode, pub) {
@@ -717,6 +758,7 @@ function openEditor(pub, pos) {
     <div class="ed">
       <h2 class="h-title" id="edTitle">${pub ? 'Upravit hospodu' : 'Nová hospoda'}</h2>
       <label class="field"><span class="label">Název</span><input class="input" name="name" required maxlength="60" placeholder="U Beránka" value="${esc(p.name)}" autocomplete="off"></label>
+      ${pub ? '' : '<div class="suggest" id="suggest" aria-live="polite"></div><p class="pin-info" id="pinInfo" hidden></p>'}
       <div class="warn" id="dupWarn" hidden></div>
       <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="label">Typ podniku</legend><div class="seg">
         ${TYPES.map(t => `<label class="chip chip--radio"><input type="radio" name="type" value="${esc(t)}"${p.type === t ? ' checked' : ''}>${esc(t)}</label>`).join('')}
@@ -736,6 +778,14 @@ function openEditor(pub, pos) {
   $('#addTap', f).onclick = () => { const r = tapRow({ beer: '', size: 0.5, price: '' }); rows.append(r); r.querySelector('input').focus(); };
   const nameInput = f.querySelector('[name="name"]');
   nameInput.addEventListener('input', debounce(() => checkDuplicate(nameInput.value), 200));
+  if (!pub) {
+    state.editing.origin = { lat: pos.lat, lng: pos.lng };
+    nameInput.addEventListener('input', debounce(() => suggestPlaces(nameInput.value), 320));
+    $('#suggest', f).onclick = e => {
+      const b = e.target.closest('[data-i]');
+      if (b) pickPlace(state.editing.results[Number(b.dataset.i)]);
+    };
+  }
   checkDuplicate(p.name);
   openModal('editor');
   if (!pub) setTimeout(() => nameInput.focus(), 400);
@@ -751,6 +801,99 @@ function checkDuplicate(name) {
     (n.length > 2 && norm(p.name).includes(n) && distance(here, p) < 1500) || (!ed.id && distance(here, p) < 25)));
   warn.hidden = !dup;
   if (dup) warn.innerHTML = `Pozor, blízko už je <strong>${esc(dup.name)}</strong> (${fmtDist(distance(here, dup))}). Není to ta samá?`;
+}
+
+async function suggestPlaces(text) {
+  const ed = state.editing;
+  const box = $('#suggest');
+  if (!ed || ed.id || !box) return;
+  if (ed.picked && norm(text) === norm(ed.picked.name)) return;
+  const token = (ed.token = (ed.token || 0) + 1);
+  if (text.trim().length < 2) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="suggest__hint">Hledám v mapových datech…</div>';
+  try {
+    const results = (await osmSearch(text, ed.origin, { limit: 10, radius: 4000 })).slice(0, 5);
+    if (token !== ed.token) return; // mezitím se psalo dál
+    ed.results = results;
+    box.innerHTML = results.length
+      ? `<div class="suggest__hint">Je to některý z těchto podniků? Špendlík se posune na přesné místo.</div>` +
+        results.map((r, i) => `<button type="button" class="suggest__item" data-i="${i}" style="animation-delay:${i * 30}ms">
+          <span class="suggest__name">${esc(r.name)}</span>
+          <span class="suggest__meta">${esc(r.address || r.type || '')}${r.address ? ' · ' : ''}${fmtDist(r.dist)} od špendlíku</span>
+        </button>`).join('')
+      : '<div class="suggest__hint">V mapových datech nic takového poblíž není. Nevadí, špendlík zůstane, kde jsi ho dal(a).</div>';
+  } catch {
+    if (token === ed.token) box.innerHTML = '';
+  }
+}
+
+function pickPlace(r) {
+  const ed = state.editing;
+  if (!ed || !r) return;
+  const f = $('#editForm');
+  const moved = distance({ lat: ed.lat, lng: ed.lng }, r);
+  ed.lat = r.lat;
+  ed.lng = r.lng;
+  ed.picked = r;
+  f.querySelector('[name="name"]').value = r.name;
+  if (r.type) f.querySelectorAll('[name="type"]').forEach(i => { i.checked = i.value === r.type; });
+  $('#suggest').innerHTML = '';
+  const info = $('#pinInfo');
+  info.hidden = false;
+  info.innerHTML = `<span class="pin-info__dot"></span>${esc(r.address || r.name)}${moved > 15 ? ` · špendlík posunut o ${fmtDist(moved)}` : ' · špendlík sedí'}`;
+  checkDuplicate(r.name);
+}
+
+/* ---------- Kontrola poloh všech hospod (správce) ---------- */
+async function checkPositions() {
+  closeProfileMenu();
+  const pubs = [...(state.pubs || [])];
+  const body = $('#checkBody');
+  const found = [];
+  let missing = 0;
+  openModal('checker');
+  const bar = () => `<div class="progress"><i style="width:${(done / pubs.length) * 100}%"></i></div>`;
+  let done = 0;
+  for (const p of pubs) {
+    body.innerHTML = `<p class="lead">Porovnávám s mapovými daty… ${done + 1}/${pubs.length}</p>${bar()}<p class="fine">${esc(p.name)}</p>`;
+    try {
+      const m = bestMatch(p.name, await osmSearch(p.name, p, { limit: 10, radius: 1500 }));
+      if (!m) missing++;
+      else if (distance(p, m) > 40) found.push({ p, m, d: distance(p, m) });
+    } catch { missing++; }
+    done++;
+    if (!$('#checker').classList.contains('open')) return; // zavřeno uprostřed
+    await new Promise(r => setTimeout(r, 1100)); // šetrně k bezplatné službě
+  }
+  found.sort((a, b) => b.d - a.d);
+  body.innerHTML = `
+    <p class="lead">${found.length
+      ? `U ${found.length} ${plural(found.length, 'hospody', 'hospod', 'hospod')} je v mapových datech jiná poloha.`
+      : 'Všechny nalezené hospody sedí.'}</p>
+    ${found.map((x, i) => `<div class="check-row" data-i="${i}">
+      <div><strong>${esc(x.p.name)}</strong><span class="muted">V mapě „${esc(x.m.name)}“${x.m.address ? ', ' + esc(x.m.address) : ''} · o ${fmtDist(x.d)} jinde</span></div>
+      <div class="row"><button class="btn btn--ghost" data-show="${i}">Ukázat</button><button class="btn" data-move="${i}">Přesunout</button></div>
+    </div>`).join('')}
+    ${missing ? `<p class="fine">${missing} ${plural(missing, 'hospodu', 'hospody', 'hospod')} mapová data neznají, ty zůstávají beze změny.</p>` : ''}`;
+  body.onclick = async e => {
+    const mv = e.target.closest('[data-move]'), sh = e.target.closest('[data-show]');
+    if (sh) {
+      const x = found[Number(sh.dataset.show)];
+      closeModal('checker');
+      openDetail(x.p.id);
+      new maplibregl.Popup({ closeButton: true, className: 'peek', offset: 10 })
+        .setLngLat([x.m.lng, x.m.lat]).setHTML(`<div class="peek__name">${esc(x.m.name)}</div><div class="peek__hint">Poloha podle OpenStreetMap</div>`).addTo(map);
+      return;
+    }
+    if (!mv) return;
+    const x = found[Number(mv.dataset.move)];
+    mv.disabled = true;
+    try {
+      await store.updatePub(x.p.id, { lat: x.m.lat, lng: x.m.lng });
+      mv.closest('.check-row').classList.add('done');
+      mv.textContent = 'Přesunuto';
+    } catch (err) { fail(err); mv.disabled = false; }
+  };
 }
 
 function tapRow(t) {
@@ -796,7 +939,7 @@ async function saveEditor(e) {
       closeModal('editor');
       toast('Uloženo.');
     } else {
-      const id = await store.addPub({ ...data, lat: ed.lat, lng: ed.lng, addedBy: uid, createdAt: now });
+      const id = await store.addPub({ ...data, lat: ed.lat, lng: ed.lng, addedBy: uid, createdAt: now, ...(ed.picked ? { osm: ed.picked.id } : {}) });
       closeModal('editor');
       toast('Hospoda je na mapě. Díky!');
       setTimeout(() => openDetail(id), 250);
@@ -837,6 +980,7 @@ function openProfileMenu() {
     f.dataset.color = c;
     av.style.setProperty('--c', c);
   });
+  $('#checkBtn').hidden = !(isAdmin() || isDemo);
   menu.classList.remove('closing');
   menu.hidden = false;
   $('#meBtn').setAttribute('aria-expanded', 'true');
@@ -904,6 +1048,8 @@ function confirmDialog(text, okLabel = 'Smazat') {
 function bindUi() {
   $('#loginBtn').onclick = () => store?.signIn().catch(fail);
   $('#logoutBtn').onclick = () => { closeProfileMenu(); store.signOut().catch(fail); };
+  $('#checkBtn').onclick = () => checkPositions();
+  $('#checker').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal('checker'); });
   $('#meBtn').onclick = e => { e.stopPropagation(); $('#profileMenu').hidden ? openProfileMenu() : closeProfileMenu(); };
   $('#pmForm').onsubmit = async e => {
     e.preventDefault();
