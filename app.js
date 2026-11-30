@@ -206,6 +206,11 @@ const plural = (n, one, few, many) => (n === 1 ? one : n >= 2 && n <= 4 ? few : 
 const fmtSize = s => String(s).replace('.', ',') + ' l';
 const fmtDate = ts => (ts ? new Date(ts).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const isDesktop = () => matchMedia('(min-width: 900px)').matches;
+// Skutečné zařízení (ne šířka okna): telefon/tablet podle prohlížeče a dotykové obrazovky.
+// iPad se hlásí jako Mac, pozná se podle dotyku.
+const isPhoneOrTablet = () => /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)
+  || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  || (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches);
 const canHover = () => matchMedia('(hover: hover)').matches;
 // Klientská kontrola je jen kosmetika; skutečná práva hlídají pravidla databáze.
 const isAdmin = () => isDemo || state.user?.email === ADMIN_EMAIL;
@@ -343,9 +348,19 @@ async function boot() {
     $('#installBtn').hidden = false;
   });
   addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Zaplout je na ploše. 🍺'); });
-  // iPhone neumí nabídku sám vyvolat – ukážeme tlačítko s návodem (jen když appka ještě není na ploše).
+  // Telefon vs. počítač: jiný text i návod. iPhone a Safari na Macu neumí nabídku vyvolat samy –
+  // ukážeme tlačítko s návodem (jen když Zaplout ještě není nainstalovaný).
+  const ua = navigator.userAgent;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  if (/iphone|ipad|ipod/i.test(navigator.userAgent) && !standalone) $('#installBtn').hidden = false;
+  state.installOn = isPhoneOrTablet() ? 'phone' : 'pc';
+  if (state.installOn === 'pc') {
+    $('#installTitle').textContent = 'Zaplout na plochu počítače';
+    $('#installSub').textContent = 'Nainstalovat jako aplikaci se zástupcem';
+    $('#installIcon').textContent = '💻';
+  }
+  const iosSafari = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  const macSafari = /macintosh/i.test(ua) && /safari/i.test(ua) && !/chrome|chromium|edg|firefox/i.test(ua) && navigator.maxTouchPoints <= 1;
+  if ((iosSafari || macSafari) && !standalone) $('#installBtn').hidden = false;
   addEventListener('store-error', e => fail(e.detail));
   addEventListener('online', () => toast('Zase online.'));
   addEventListener('offline', () => toast('Jsi offline. Mapa jede z uložených dat.'));
@@ -3752,10 +3767,17 @@ function bindUi() {
     const pr = state.installPrompt;
     closeProfileMenu();
     if (!pr) {
-      await confirmDialog('Zaplout na plochu iPhonu', 'Jasně', {
-        tone: 'ok', cancel: '',
-        sub: 'V Safari klepni dole na Sdílet (čtvereček se šipkou ⬆️), sjeď níž a vyber „Přidat na plochu“. Pak se Zaplout otevírá jako normální appka, přes celou obrazovku.',
-      });
+      if (state.installOn === 'pc') {
+        await confirmDialog('Zaplout do Docku na Macu', 'Jasně', {
+          tone: 'ok', cancel: '',
+          sub: 'V Safari otevři nahoře menu Soubor → „Přidat do Docku…“. Zaplout pak najdeš v Docku a ve složce Aplikace a otevře se ve vlastním okně jako normální aplikace.',
+        });
+      } else {
+        await confirmDialog('Zaplout na plochu iPhonu', 'Jasně', {
+          tone: 'ok', cancel: '',
+          sub: 'V Safari klepni dole na Sdílet (čtvereček se šipkou ⬆️), sjeď níž a vyber „Přidat na plochu“. Pak se Zaplout otevírá jako normální appka, přes celou obrazovku.',
+        });
+      }
       return;
     }
     pr.prompt();
