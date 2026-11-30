@@ -557,83 +557,151 @@ function renderBeerSuggestions() {
 /* =========================================================
    Panel: tažení na mobilu
    ========================================================= */
-const SNAPS = ['full', 'half', 'peek']; // seřazeno shora dolů
+// Panel se chová jako nativní „bottom sheet“: tahá se za úchyt i za obsah,
+// pohyb jde přesně s prstem a dojezd má křivku jako iOS (bez přestřelení).
+const SNAPS = ['full', 'half', 'peek']; // shora dolů
+const sheetGeo = { h: 0, y: 0, pos: { full: 0, half: 0, peek: 0 } };
+let safeTop = 0, safeBottom = 0;
+
+function readSafeArea() {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+  document.body.append(probe);
+  const cs = getComputedStyle(probe);
+  safeTop = parseFloat(cs.paddingTop) || 0;
+  safeBottom = parseFloat(cs.paddingBottom) || 0;
+  probe.remove();
+}
+
+function measureSheet() {
+  const sheet = $('#sheet');
+  if (isDesktop()) { sheet.style.height = ''; sheet.style.transform = ''; return; }
+  const H = innerHeight;
+  const top = 72 + safeTop; // celý panel končí těsně pod vyhledáváním
+  sheetGeo.h = H - top;
+  sheet.style.height = sheetGeo.h + 'px';
+  sheetGeo.pos = {
+    full: 0,
+    half: Math.max(0, sheetGeo.h - Math.round(H * 0.52)),
+    peek: sheetGeo.h - (132 + safeBottom),
+  };
+}
+
+function setSheetY(y, animate) {
+  const sheet = $('#sheet');
+  sheetGeo.y = y;
+  sheet.classList.toggle('anim', !!animate);
+  sheet.style.transform = `translate3d(0, ${y}px, 0)`;
+  document.body.style.setProperty('--sheet-vis', Math.max(0, sheetGeo.h - y) + 'px');
+}
+
 function setSnap(snap) {
-  $('#sheet').dataset.snap = snap;
-  $('#addBtn').classList.toggle('hide', snap === 'full');
+  const sheet = $('#sheet');
+  sheet.dataset.snap = snap;
   document.body.classList.toggle('sheet-full', snap === 'full' && !isDesktop());
-  requestAnimationFrame(updateSheetVis);
-  setTimeout(updateSheetVis, 480);
+  if (isDesktop()) return;
+  setSheetY(sheetGeo.pos[snap], true);
 }
 function updateSheetVis() {
   if (isDesktop()) return;
-  const top = $('#sheet').getBoundingClientRect().top;
-  document.body.style.setProperty('--sheet-vis', Math.max(0, innerHeight - top) + 'px');
+  measureSheet();
+  setSheetY(sheetGeo.pos[$('#sheet').dataset.snap || 'half'], false);
 }
-function snapY(snap) {
-  const h = $('#sheet').offsetHeight;
-  if (snap === 'full') return 72;
-  if (snap === 'half') return innerHeight * 0.46;
-  return h - 128;
-}
+const snapY = snap => sheetGeo.pos[snap];
 const nearestSnap = y => SNAPS.reduce((best, s) => (Math.abs(snapY(s) - y) < Math.abs(snapY(best) - y) ? s : best), 'half');
 
 function initSheet() {
   const sheet = $('#sheet');
-  let start = null;
+  readSafeArea();
+  let t = null;
 
-  const down = e => {
-    if (isDesktop() || e.button > 0) return;
-    if (e.target.closest('button, a, input')) return;
-    const m = new DOMMatrixReadOnly(getComputedStyle(sheet).transform);
-    start = { y: e.clientY, t: m.m42, time: performance.now(), lastY: e.clientY, lastT: performance.now(), v: 0, moved: false, id: e.pointerId };
-    sheet.classList.add('dragging');
-    document.body.classList.add('dragging');
-  };
-  const move = e => {
-    if (!start || e.pointerId !== start.id) return;
-    const dy = e.clientY - start.y;
-    if (Math.abs(dy) > 4) start.moved = true;
-    const now = performance.now();
-    start.v = (e.clientY - start.lastY) / Math.max(1, now - start.lastT);
-    start.lastY = e.clientY;
-    start.lastT = now;
-    const y = Math.max(0, start.t + dy);
-    sheet.style.transform = `translateY(${y}px)`;
-    document.body.style.setProperty('--sheet-vis', Math.max(0, innerHeight - sheet.getBoundingClientRect().top) + 'px');
-  };
-  const up = e => {
-    if (!start || e.pointerId !== start.id) return;
-    const y = start.t + (e.clientY - start.y);
-    sheet.classList.remove('dragging');
-    document.body.classList.remove('dragging');
-    sheet.style.transform = '';
-    let snap;
-    if (!start.moved) {
-      snap = sheet.dataset.snap === 'full' ? 'half' : 'full'; // klepnutí na úchyt
-    } else if (Math.abs(start.v) > 0.45) {
-      // Rychlé švihnutí: nejbližší poloha ve směru pohybu.
-      snap = start.v > 0
-        ? (SNAPS.find(s => snapY(s) > y + 10) || 'peek')
-        : ([...SNAPS].reverse().find(s => snapY(s) < y - 10) || 'full');
-    } else {
-      snap = nearestSnap(y);
-    }
-    start = null;
-    if (snap !== sheet.dataset.snap) haptic(6);
-    setSnap(snap);
-  };
-
-  for (const el of [$('#grip'), $('.view__head'), $('.view__bar')]) el.addEventListener('pointerdown', down);
-  // Jako v Google Maps: začneš-li scrollovat obsahem, panel se vytáhne nahoru.
-  for (const v of $$('.view')) v.addEventListener('scroll', () => {
-    if (!isDesktop() && v.scrollTop > 24 && sheet.dataset.snap !== 'full' && !sheet.classList.contains('dragging')) setSnap('full');
+  sheet.addEventListener('touchstart', e => {
+    if (isDesktop() || e.touches.length > 1 || document.body.classList.contains('placing')) { t = null; return; }
+    const touch = e.touches[0];
+    t = {
+      x0: touch.clientX, y0: touch.clientY, y: sheetGeo.y,
+      lastY: touch.clientY, lastX: touch.clientX, lastT: performance.now(), vy: 0, vx: 0, dx: 0,
+      mode: null, view: e.target.closest('.view'),
+      onHandle: !!e.target.closest('.sheet__grip, .view__head, .view__bar'),
+      onField: !!e.target.closest('input, textarea, select'),
+      edge: touch.clientX < 28 && $('#views').dataset.view === 'detail',
+    };
   }, { passive: true });
-  addEventListener('pointermove', move, { passive: true });
-  addEventListener('pointerup', up);
-  addEventListener('pointercancel', up);
-  addEventListener('resize', debounce(() => { updateSheetVis(); map?.resize(); }, 120));
+
+  sheet.addEventListener('touchmove', e => {
+    if (!t) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - t.x0, dy = touch.clientY - t.y0;
+    if (!t.mode) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (t.edge && Math.abs(dx) > Math.abs(dy)) {
+        t.mode = 'back';
+        for (const v of $$('.view')) v.style.transition = 'none';
+      } else if (Math.abs(dy) > Math.abs(dx) && !t.onField) {
+        const full = sheet.dataset.snap === 'full';
+        const atTop = !t.view || t.view.scrollTop <= 0;
+        t.mode = t.onHandle || !full || (dy > 0 && atTop) ? 'sheet' : 'scroll';
+      } else {
+        t.mode = 'scroll';
+      }
+      if (t.mode === 'sheet') { sheet.classList.remove('anim'); document.body.classList.add('dragging'); }
+    }
+    const now = performance.now(), dt = Math.max(1, now - t.lastT);
+    t.vy = (touch.clientY - t.lastY) / dt;
+    t.vx = (touch.clientX - t.lastX) / dt;
+    t.lastY = touch.clientY; t.lastX = touch.clientX; t.lastT = now;
+
+    if (t.mode === 'sheet') {
+      e.preventDefault();
+      let y = t.y + dy;
+      if (y < 0) y *= 0.25; // gumový odpor nad horním okrajem
+      setSheetY(y, false);
+    } else if (t.mode === 'back') {
+      e.preventDefault();
+      t.dx = Math.max(0, dx);
+      const p = Math.min(1, t.dx / innerWidth);
+      $('.view--detail').style.transform = `translateX(${t.dx}px)`;
+      const list = $('.view--list');
+      list.style.visibility = 'visible';
+      list.style.opacity = String(p);
+      list.style.transform = `translateX(${-28 + p * 28}%)`;
+    }
+  }, { passive: false });
+
+  const end = () => {
+    if (!t) return;
+    const cur = t;
+    t = null;
+    document.body.classList.remove('dragging');
+    if (cur.mode === 'sheet') {
+      const y = sheetGeo.y;
+      let snap;
+      if (Math.abs(cur.vy) > 0.4) {
+        snap = cur.vy > 0
+          ? (SNAPS.find(s => snapY(s) > y + 8) || 'peek')
+          : ([...SNAPS].reverse().find(s => snapY(s) < y - 8) || 'full');
+      } else {
+        snap = nearestSnap(y);
+      }
+      if (snap !== $('#sheet').dataset.snap) haptic(6);
+      setSnap(snap);
+    } else if (cur.mode === 'back') {
+      const go = cur.dx > innerWidth * 0.33 || cur.vx > 0.45;
+      for (const v of $$('.view')) { v.style.transition = ''; v.style.transform = ''; v.style.opacity = ''; v.style.visibility = ''; }
+      if (go) { haptic(6); closeDetail(); }
+    }
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+  // Klepnutí na úchyt přepíná polovinu a celou výšku.
+  $('#grip').addEventListener('click', () => { if (!isDesktop()) setSnap($('#sheet').dataset.snap === 'full' ? 'half' : 'full'); });
+
+  const relayout = () => { readSafeArea(); measureSheet(); setSnap($('#sheet').dataset.snap || 'half'); map?.resize(); };
+  addEventListener('resize', debounce(relayout, 100));
+  addEventListener('orientationchange', () => setTimeout(relayout, 250));
+  measureSheet();
   setSnap('half');
+  setSheetY(sheetGeo.pos.half, false);
 }
 
 /* =========================================================
@@ -642,7 +710,7 @@ function initSheet() {
 // Plynulý přechod: název hospody „přeletí“ z karty do nadpisu detailu (View Transitions API).
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function morph(fromEl, update, toEl) {
-  if (!document.startViewTransition || reduceMotion() || !fromEl || !fromEl.isConnected) { update(); return; }
+  if (!document.startViewTransition || reduceMotion() || !isDesktop() || !fromEl || !fromEl.isConnected) { update(); return; }
   const views = $('#views');
   fromEl.style.viewTransitionName = 'pub-name';
   views.classList.add('instant');

@@ -157,7 +157,7 @@ button { cursor: pointer; }
   border: 0; border-radius: 50%; background: transparent; color: var(--ink-2);
   transition: background .15s, transform .15s var(--ease);
 }
-.iconbtn:hover { background: var(--surface-2); }
+@media (hover: hover) { .iconbtn:hover { background: var(--surface-2); } }
 .iconbtn:active { transform: scale(.92); }
 
 .avatar {
@@ -165,7 +165,7 @@ button { cursor: pointer; }
   border: 0; border-radius: 50%; background: var(--c, var(--ink)); color: #fff;
   font: 600 15px/1 var(--display); transition: transform .2s var(--spring), box-shadow .2s;
 }
-button.avatar:hover { box-shadow: 0 0 0 4px var(--surface-2); }
+@media (hover: hover) { button.avatar:hover { box-shadow: 0 0 0 4px var(--surface-2); } }
 button.avatar:active { transform: scale(.92); }
 .avatar--lg { width: 46px; height: 46px; font-size: 19px; }
 .avatar--xs { width: 24px; height: 24px; font-size: 11px; }
@@ -216,26 +216,22 @@ button.avatar:active { transform: scale(.92); }
 .ctl.is-live { color: #2F6DE1; }
 
 /* ---------- Panel (sheet) ---------- */
+/* Výšku a polohu nastavuje JS v pixelech (stabilní i při schovávání lišty prohlížeče). */
 .sheet {
-  position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; height: 94dvh;
+  position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; height: 88vh;
   display: flex; flex-direction: column;
   background: var(--surface); border-radius: 24px 24px 0 0; box-shadow: 0 -8px 40px -12px rgba(23, 22, 27, .28);
-  --y: 52dvh;
-  transform: translateY(var(--y));
-  transition: transform .45s var(--spring);
-  will-change: transform;
+  transform: translate3d(0, 45vh, 0);
+  touch-action: pan-x pan-y;
 }
-.sheet[data-snap="peek"] { --y: calc(94dvh - 128px - var(--safe-b)); }
-.sheet[data-snap="half"] { --y: 46dvh; }
-.sheet[data-snap="full"] { --y: calc(72px + var(--safe-t)); }
-.sheet.dragging { transition: none; }
+.sheet.anim { transition: transform .5s cubic-bezier(.32, .72, 0, 1); }
 .sheet__grip { flex: none; display: grid; place-items: center; height: 26px; cursor: grab; touch-action: none; }
 .sheet__grip span { width: 40px; height: 5px; border-radius: 3px; background: var(--line); }
 
 .views { position: relative; flex: 1; min-height: 0; display: grid; overflow: hidden; }
 .view {
   grid-area: 1 / 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  padding: 0 16px calc(24px + var(--safe-b) + var(--y));
+  padding: 0 16px calc(24px + var(--safe-b));
   transition: transform .42s var(--spring), opacity .28s var(--ease), visibility 0s .42s;
 }
 .view--list { transform: none; }
@@ -254,10 +250,10 @@ button.avatar:active { transform: scale(.92); }
   transition: background .18s var(--ease), transform .2s var(--ease);
   animation: rise .5s var(--spring) backwards;
 }
-.card:hover, .card.is-hover { background: var(--surface-2); }
+@media (hover: hover) { .card:hover, .card.is-hover { background: var(--surface-2); } }
 .card:active { transform: scale(.985); }
 .card + .card { box-shadow: 0 -1px 0 var(--line); }
-.card:hover + .card, .card.is-hover + .card { box-shadow: none; }
+@media (hover: hover) { .card:hover + .card, .card.is-hover + .card { box-shadow: none; } }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 .card__name { font: 600 17.5px/1.2 var(--display); letter-spacing: -.02em; }
 .card__dist { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-2); align-self: start; padding-top: 3px; }
@@ -288,11 +284,11 @@ button.avatar:active { transform: scale(.92); }
   border: 0; border-radius: 16px; background: var(--surface-2); color: var(--ink); text-decoration: none;
   font-size: 12.5px; font-weight: 500; transition: background .18s, transform .15s var(--ease);
 }
-.action:hover { background: var(--surface-3); }
+@media (hover: hover) { .action:hover { background: var(--surface-3); } }
 .action:active { transform: scale(.95); }
 .action svg { width: 22px; height: 22px; }
 .action--primary { background: var(--ink); color: var(--on-ink); }
-.action--primary:hover { background: var(--ink-hover); }
+@media (hover: hover) { .action--primary:hover { background: var(--ink-hover); } }
 .action.done { background: var(--cheap); color: #fff; }
 
 .section { margin-top: 26px; }
@@ -346,13 +342,13 @@ details.adder .foodform { padding: 0 12px 12px; animation: rise .35s var(--sprin
   background: var(--ink); color: var(--on-ink); font-weight: 600; text-decoration: none;
   transition: transform .15s var(--ease), background .18s, opacity .18s;
 }
-.btn:hover { background: var(--ink-hover); }
+@media (hover: hover) { .btn:hover { background: var(--ink-hover); } }
 .btn:active { transform: scale(.97); }
 .btn:disabled { opacity: .5; pointer-events: none; }
 .btn--ghost { background: transparent; color: var(--ink); border-color: var(--line); }
-.btn--ghost:hover { background: var(--surface-2); }
+@media (hover: hover) { .btn--ghost:hover { background: var(--surface-2); } }
 .btn--danger { background: var(--danger); border-color: var(--danger); }
-.btn--danger:hover { background: #C24642; }
+@media (hover: hover) { .btn--danger:hover { background: #C24642; } }
 .btn--big { width: 100%; height: 54px; font-size: 16px; border-radius: 16px; }
 .linkbtn { padding: 0; border: 0; background: none; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; font-size: 13.5px; }
 .linkbtn.danger { color: var(--danger); }
@@ -370,20 +366,19 @@ textarea.input { height: auto; min-height: 80px; padding: 12px 14px; resize: ver
   width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--c);
   transition: transform .2s var(--spring), box-shadow .2s;
 }
-.swatch:hover { transform: scale(1.08); }
+@media (hover: hover) { .swatch:hover { transform: scale(1.08); } }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--c); transform: scale(1.05); }
 
-/* ---------- Plovoucí tlačítko ---------- */
+/* ---------- Plovoucí tlačítko (na mobilu jezdí s panelem) ---------- */
 .fab {
-  position: fixed; z-index: 12; right: 14px; bottom: calc(var(--sheet-vis, 50dvh) + 14px);
+  position: absolute; z-index: 1; right: 14px; top: -68px;
   display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 20px 0 16px;
   border: 0; border-radius: 26px; background: var(--ink); color: var(--on-ink); font-weight: 600; font-size: 15px;
   box-shadow: 0 10px 28px -8px rgba(23, 22, 27, .55);
-  transition: bottom .45s var(--spring), transform .2s var(--spring), opacity .2s;
+  transition: transform .3s cubic-bezier(.32, .72, 0, 1), opacity .2s;
 }
 .fab:active { transform: scale(.95); }
-.fab.hide { opacity: 0; transform: scale(.8); pointer-events: none; }
-body.dragging .fab { transition: transform .2s, opacity .2s; }
+.sheet[data-snap="full"] .fab { opacity: 0; transform: translateY(12px) scale(.85); pointer-events: none; }
 .chips, .mapctl { transition: opacity .25s var(--ease), transform .3s var(--spring); }
 body.sheet-full .chips, body.sheet-full .mapctl { opacity: 0; transform: translateY(-6px); pointer-events: none; }
 
@@ -408,7 +403,9 @@ body.map-moving .crosshair span { transform: translateY(-10px); }
 .placebar p { margin: 0 2px 12px; font-size: 14.5px; color: var(--ink-2); }
 body.placing .crosshair { opacity: 1; }
 body.placing .placebar { transform: none; }
-body.placing .sheet { transform: translateY(100%); }
+@media (max-width: 899px) {
+  body.placing .sheet { transform: translate3d(0, 105%, 0) !important; transition: transform .45s cubic-bezier(.32, .72, 0, 1); }
+}
 body.placing .fab, body.placing .top .chips { opacity: 0; pointer-events: none; }
 
 /* ---------- Brána (přihlášení, onboarding) ---------- */
@@ -456,7 +453,7 @@ body[data-screen="loading"] .top, body[data-screen="loading"] .sheet, body[data-
   justify-self: start; height: 40px; padding: 0 14px; border: 1px dashed var(--ink-3); border-radius: 12px;
   background: none; color: var(--ink-2); font-weight: 500; transition: background .15s;
 }
-.addrow:hover { background: var(--surface-2); }
+@media (hover: hover) { .addrow:hover { background: var(--surface-2); } }
 .warn { padding: 10px 12px; border-radius: 12px; background: var(--amber-bg); color: var(--amber-ink); font-size: 13.5px; }
 
 /* Návrhy z OpenStreetMap */
@@ -469,7 +466,7 @@ body[data-screen="loading"] .top, body[data-screen="loading"] .sheet, body[data-
   transition: background .15s, border-color .15s, transform .15s var(--ease);
   animation: rise .35s var(--spring) backwards;
 }
-.suggest__item:hover { background: var(--surface-2); border-color: var(--line-strong); }
+@media (hover: hover) { .suggest__item:hover { background: var(--surface-2); border-color: var(--line-strong); } }
 .suggest__item:active { transform: scale(.98); }
 .suggest__name { font-weight: 600; }
 .suggest__meta { font-size: 12.5px; color: var(--ink-3); }
@@ -485,6 +482,25 @@ body[data-screen="loading"] .top, body[data-screen="loading"] .sheet, body[data-
 .check-row .btn { height: 40px; font-size: 14px; }
 .check-row.done { opacity: .5; }
 .popover .btn--ghost { width: 100%; }
+
+/* ---------- Jako aplikace ---------- */
+button, .card, .chip, .action, .fab, .ctl, .sheet__grip, .brand, .tag, .label {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+button, a, .chip, label { touch-action: manipulation; }
+.card:active { background: var(--surface-2); }
+@media (max-width: 899px) {
+  /* iOS přibližuje stránku u polí s písmem menším než 16 px */
+  .input, .searchbar input, .taprow .input, textarea.input { font-size: 16px; }
+}
+.splash {
+  position: fixed; inset: 0; z-index: 300; display: grid; place-content: center; justify-items: center; gap: 14px;
+  background: var(--bg); transition: opacity .45s var(--ease), visibility .45s;
+}
+.splash img { border-radius: 22px; box-shadow: var(--shadow-2); animation: splash-in .7s var(--spring); }
+.splash span { font: 650 22px/1 var(--display); letter-spacing: -.02em; animation: fade .6s .1s var(--ease) backwards; }
+@keyframes splash-in { from { opacity: 0; transform: scale(.8); } }
+body:not([data-screen="loading"]) .splash { opacity: 0; visibility: hidden; pointer-events: none; }
 
 /* ---------- Toast ---------- */
 .toast {
@@ -507,7 +523,8 @@ body[data-screen="loading"] .top, body[data-screen="loading"] .sheet, body[data-
   body.sheet-full .chips, body.sheet-full .mapctl { opacity: 1; transform: none; pointer-events: auto; }
   .view { padding-top: 6px; padding-bottom: 24px; }
   .mapctl { top: 16px; right: 16px; }
-  .fab { right: 20px; bottom: 44px !important; }
+  .fab { position: fixed; top: auto; right: 20px; bottom: 44px; }
+  .sheet[data-snap="full"] .fab { opacity: 1; transform: none; pointer-events: auto; }
   .placebar { left: 50%; right: auto; width: 400px; margin-left: -200px; bottom: 28px; }
   body.placing .sheet { opacity: .4; pointer-events: none; }
   .modal__card {
@@ -519,9 +536,7 @@ body[data-screen="loading"] .top, body[data-screen="loading"] .sheet, body[data-
   .toast { left: calc(50% + var(--panel-w) / 2); }
 }
 
-@media (hover: none) {
-  .card:hover { background: transparent; }
-}
+
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

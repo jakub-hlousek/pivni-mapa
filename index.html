@@ -10,7 +10,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Pivní mapa">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -21,9 +21,10 @@
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Geist:wght@400..600&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body data-screen="loading">
+  <div class="splash" aria-hidden="true"><img src="icon.svg" alt="" width="84" height="84"><span>Pivní mapa</span></div>
 
   <div id="map" aria-label="Mapa hospod"></div>
   <div class="crosshair" aria-hidden="true"><span></span></div>
@@ -72,6 +73,10 @@
 
   <!-- Panel: seznam / detail. Na mobilu vytahovací list, na počítači plovoucí karta. -->
   <aside class="sheet" id="sheet" data-snap="half">
+  <button class="fab" id="addBtn">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    <span>Přidat hospodu</span>
+  </button>
     <div class="sheet__grip" id="grip" aria-hidden="true"><span></span></div>
     <div class="views" id="views" data-view="list">
       <section class="view view--list" aria-label="Seznam hospod">
@@ -93,10 +98,7 @@
     </div>
   </aside>
 
-  <button class="fab" id="addBtn">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-    <span>Přidat hospodu</span>
-  </button>
+
 
   <div class="placebar" role="dialog" aria-label="Umístění hospody">
     <p id="placeText">Posuň mapu tak, aby špendlík ukazoval na hospodu.</p>
@@ -170,6 +172,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>
