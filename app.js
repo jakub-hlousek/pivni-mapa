@@ -1217,7 +1217,13 @@ function openEventEditor(pubId, type) {
   const q = quizOf(p);
   const t = type || (q && quizToday(p) ? 'quiz' : 'beer');
   const fr = [...friendIds()];
-  const pubs = [...(state.pubs || [])].sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+  // Hospody od nejbližší (poloha jen v telefonu, do akce se ukládá jen vybraná hospoda).
+  const ref = refPoint();
+  const pubs = [...(state.pubs || [])].map(x => ({ ...x, _d: distance(ref, x) })).sort((a, b) => a._d - b._d);
+  if (!pubId && pubs.length) {
+    const qp = t === 'quiz' ? pubs.find(x => quizOf(x) && quizToday(x)) : null;
+    pubId = (qp || pubs[0]).id;
+  }
   const defTime = t === 'quiz' && q?.time ? q.time : '19:00';
   const day0 = t === 'quiz' && q && !quizToday(p)
     ? [1, 2, 3, 4, 5, 6].find(k => q.days.includes((new Date().getDay() + k) % 7)) || 0 : 0;
@@ -1225,8 +1231,9 @@ function openEventEditor(pubId, type) {
   $('#evBody').innerHTML = `<form id="evForm" class="stack">
     <h2 class="h-title">Svolat partu</h2>
     <div class="seg-tabs seg-tabs--3">${Object.entries(EVENT_TYPES).map(([k, v]) => `<button type="button" data-evtype="${k}" aria-selected="${t === k}">${v.icon} ${v.label}</button>`).join('')}</div>
-    <label class="field"><span class="label">Kam</span>
-      <select class="input" name="pub" required>${pubs.map(x => `<option value="${esc(x.id)}"${x.id === pubId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <div class="field"><span class="label">Kam</span>
+      <div id="evSuggest" class="ev-sugg"></div>
+      <select class="input" name="pub" required>${pubs.map(x => `<option value="${esc(x.id)}"${x.id === pubId ? ' selected' : ''}>${esc(x.name)}${state.pos ? ` · ${fmtDist(x._d)}` : ''}</option>`).join('')}</select></div>
     <div class="field"><span class="label">Kdy</span>
       <div class="row row--wrap" id="evDays">${['Dnes', 'Zítra', 'Pozítří'].map((l, i) => `<button type="button" class="chip chip--flat" data-evday="${i}" aria-pressed="${i === day0}">${l}</button>`).join('')}
         ${day0 > 2 ? `<button type="button" class="chip chip--flat" data-evday="${day0}" aria-pressed="true">${DAYS_IN[(new Date().getDay() + day0) % 7]}</button>` : ''}
@@ -1240,7 +1247,31 @@ function openEventEditor(pubId, type) {
     <button class="btn btn--big">📅 Svolat</button>
     <p class="fine">Akce ukazuje jen hospodu a čas, nikdy tvou polohu.</p>
   </form>`;
+  renderEvSuggest();
   openModal('eventModal');
+}
+// Tipy „nejblíž tobě“: 3 nejbližší hospody, u kvízu ty s kvízem (dnešní napřed).
+function renderEvSuggest() {
+  const box = $('#evSuggest'), sel = $('#evForm [name="pub"]');
+  if (!box || !sel) return;
+  const type = state.evDraft?.type;
+  const ref = refPoint();
+  let list = (state.pubs || []).map(x => ({ ...x, _d: distance(ref, x) }));
+  if (type === 'quiz') {
+    // Hospody s kvízem napřed (dnešní první), zbytek doplnit nejbližšími.
+    list.sort((a, b) => (!!quizOf(b) - !!quizOf(a)) || (quizToday(b) - quizToday(a)) || a._d - b._d);
+  } else list.sort((a, b) => a._d - b._d);
+  const top = list.slice(0, 3);
+  const head = state.pos ? `📍 Nejblíž tobě${type === 'quiz' && list.some(x => quizOf(x)) ? ' s kvízem' : ''}`
+    : `🗺️ Nejblíž středu mapy`;
+  box.innerHTML = `<div class="ev-sugg__head"><small>${head}</small>${state.pos ? '' : '<button type="button" class="linkbtn" data-evloc>📍 Podle mé polohy</button>'}</div>
+    <div class="ev-sugg__row">${top.map(x => {
+      const price = cheapest(x);
+      return `<button type="button" class="ev-sugg__pub" data-evpub="${esc(x.id)}" aria-pressed="${sel.value === x.id}">
+        <b>${esc(x.name)}</b>
+        <small>${fmtDist(x._d)}${state.pos && walk(x._d) ? ` · ${walk(x._d)}` : ''}${price ? ` · ${Math.round(price)} Kč` : ''}${quizOf(x) && quizToday(x) ? ' · 🧠 dnes' : ''}</small>
+      </button>`;
+    }).join('')}</div>`;
 }
 async function saveEvent(f) {
   const d = state.evDraft, me = state.user.uid;
@@ -3527,6 +3558,37 @@ function bindUi() {
       const sp = $('.ev-spots', evm); sp.hidden = d.type === 'beer';
       if (d.type === 'quiz' && !(Number(sp.querySelector('input').value) > 0)) sp.querySelector('input').value = 5;
       $('[name="title"]', evm).placeholder = d.type === 'quiz' ? 'Kvíz – hledáme lidi do týmu' : d.type === 'beer' ? 'Jdeme na jedno' : 'Co se chystá?';
+      // U kvízu rovnou nabídnout nejbližší hospodu, kde se kvíz hraje.
+      if (d.type === 'quiz') {
+        const ref = refPoint();
+        const qp = (state.pubs || []).filter(x => quizOf(x)).sort((a, b) => (quizToday(b) - quizToday(a)) || distance(ref, a) - distance(ref, b))[0];
+        if (qp) $('[name="pub"]', evm).value = qp.id;
+      }
+      renderEvSuggest();
+      return;
+    }
+    const sp = t.closest('[data-evpub]');
+    if (sp) { $('[name="pub"]', evm).value = sp.dataset.evpub; haptic(6); renderEvSuggest(); return; }
+    if (t.closest('[data-evloc]')) {
+      t.closest('[data-evloc]').textContent = 'Hledám polohu…';
+      locate(false);
+      const started = Date.now();
+      const wait = setInterval(() => {
+        if (state.pos || Date.now() - started > 15000 || !$('#eventModal').classList.contains('open')) {
+          clearInterval(wait);
+          if (!state.pos) { toast('Polohu se nepodařilo zjistit. Povol ji v prohlížeči.'); renderEvSuggest(); return; }
+          const ref = state.pos;
+          const near = [...(state.pubs || [])].sort((a, b) => distance(ref, a) - distance(ref, b));
+          const pick = (d.type === 'quiz' && near.find(x => quizOf(x) && quizToday(x))) || near[0];
+          if (pick) $('[name="pub"]', evm).value = pick.id;
+          // Doplnit vzdálenosti i do rozbalovacího seznamu.
+          for (const o of $$('[name="pub"] option', evm)) {
+            const x = pubById(o.value);
+            if (x) o.textContent = `${x.name} · ${fmtDist(distance(ref, x))}`;
+          }
+          renderEvSuggest();
+        }
+      }, 300);
       return;
     }
     const dy = t.closest('[data-evday]');
@@ -3537,6 +3599,7 @@ function bindUi() {
     if (iv && d) { const u = iv.dataset.evinv; d.invited.has(u) ? d.invited.delete(u) : d.invited.add(u); iv.setAttribute('aria-pressed', d.invited.has(u)); }
   });
   evm.addEventListener('submit', e => { e.preventDefault(); saveEvent(e.target); });
+  evm.addEventListener('change', e => { if (e.target.name === 'pub') renderEvSuggest(); });
   $('#dockChats').onclick = () => openSocial('chats');
   $('#dockAct').onclick = () => openSocial('activity');
   $('#dockFab').onclick = () => openSocial(pendingInvites().length ? 'events' : unreadChats().length ? 'chats' : incomingRequests().length ? 'friends' : upcomingEvents().length ? 'events' : 'friends');
