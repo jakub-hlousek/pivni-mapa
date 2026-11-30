@@ -68,10 +68,17 @@ function priceLevel(p) {
   return c <= PRICE.cheap ? 1 : c <= PRICE.mid ? 2 : 3;
 }
 const levelColor = n => LEVELS[n - 1]?.color || NO_PRICE_COLOR;
+// Zobrazená cena: nejlevnější skutečný půllitr; když čepují jen menší, přepočet s „≈“.
+function shownPrice(p) {
+  const halves = (p.taps || []).filter(t => t.size === 0.5 && t.price > 0).map(t => t.price);
+  if (halves.length) return `${Math.round(Math.min(...halves))} Kč`;
+  const c = cheapest(p);
+  return c == null ? '' : `≈${Math.round(c)} Kč`;
+}
 function priceHtml(p) {
   const n = priceLevel(p);
   if (!n) return '';
-  return `<span class="price" style="--p:${levelColor(n)}" title="Nejlevnější půllitr">${Math.round(cheapest(p))} Kč</span>`;
+  return `<span class="price" style="--p:${levelColor(n)}" title="Nejlevnější půllitr">${shownPrice(p)}</span>`;
 }
 
 function distance(a, b) {
@@ -274,8 +281,8 @@ const featureCollection = features => ({ type: 'FeatureCollection', features });
 function renderMap(list) {
   if (!state.mapReady) return;
   const features = list.map((p, i) => {
-    const c = cheapest(p);
-    const label = state.mapMode === 'price' && c != null ? `${p.name}\n${Math.round(c)} Kč` : p.name;
+    const price = shownPrice(p);
+    const label = state.mapMode === 'price' && price ? `${p.name}\n${price}` : p.name;
     return {
       type: 'Feature', id: p.id,
       geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
@@ -505,6 +512,10 @@ function initSheet() {
   };
 
   for (const el of [$('#grip'), $('.view__head'), $('.view__bar')]) el.addEventListener('pointerdown', down);
+  // Jako v Google Maps: začneš-li scrollovat obsahem, panel se vytáhne nahoru.
+  for (const v of $$('.view')) v.addEventListener('scroll', () => {
+    if (!isDesktop() && v.scrollTop > 24 && sheet.dataset.snap !== 'full' && !sheet.classList.contains('dragging')) setSnap('full');
+  }, { passive: true });
   addEventListener('pointermove', move, { passive: true });
   addEventListener('pointerup', up);
   addEventListener('pointercancel', up);

@@ -180,7 +180,7 @@ button.avatar:active { transform: scale(.92); }
 .views { position: relative; flex: 1; min-height: 0; display: grid; overflow: hidden; }
 .view {
   grid-area: 1 / 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  padding: 0 16px calc(24px + var(--safe-b));
+  padding: 0 16px calc(24px + var(--safe-b) + var(--y));
   transition: transform .42s var(--spring), opacity .28s var(--ease), visibility 0s .42s;
 }
 .view--list { transform: none; }
@@ -420,7 +420,7 @@ body[data-screen="loading"] .top, body[data-screen="loading"] .sheet, body[data-
     border-radius: 22px; box-shadow: var(--shadow-2); transform: none !important;
   }
   .sheet__grip { display: none; }
-  .view { padding-top: 6px; }
+  .view { padding-top: 6px; padding-bottom: 24px; }
   .mapctl { top: 16px; right: 16px; }
   .fab { right: 20px; bottom: 44px !important; }
   .placebar { left: 50%; right: auto; width: 400px; margin-left: -200px; bottom: 28px; }
