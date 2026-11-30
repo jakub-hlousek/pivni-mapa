@@ -162,6 +162,39 @@ service cloud.firestore {
       }
     }
 
+    // Akce („svolej partu“): vidí je celá parta, nebo jen ti v audience (přátelé autora a pozvaní).
+    // Přidat se / odhlásit smí každý, kdo akci vidí, ale jen sám za sebe.
+    function okEvent(d) {
+      return d.keys().hasOnly(['by', 'type', 'title', 'pubId', 'at', 'spots', 'going', 'invited', 'audience', 'vis', 'note', 'createdAt'])
+        && d.type in ['beer', 'quiz', 'other']
+        && okText(d.title, 80) && okText(d.pubId, 40)
+        && d.at is int && d.spots is int && d.spots >= 0 && d.spots <= 20
+        && d.going is list && d.going.size() <= 30
+        && d.invited is list && d.invited.size() <= 30
+        && d.audience is list && d.audience.size() <= 300
+        && d.vis in ['party', 'friends']
+        && okOptText(d, 'note', 200) && okTime(d, 'createdAt');
+    }
+    function seesEvent(d) {
+      return d.vis == 'party' || request.auth.uid in d.audience;
+    }
+    match /events/{eventId} {
+      allow read: if member() && seesEvent(resource.data);
+      allow create: if member() && okEvent(request.resource.data)
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.going == [request.auth.uid];
+      allow update: if member() && (
+        (resource.data.by == request.auth.uid && okEvent(request.resource.data)
+          && request.resource.data.by == resource.data.by)
+        || (seesEvent(resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['going'])
+          && request.resource.data.going.size() <= 30
+          && request.resource.data.going.toSet().difference(resource.data.going.toSet())
+               .union(resource.data.going.toSet().difference(request.resource.data.going.toSet()))
+               == [request.auth.uid].toSet()));
+      allow delete: if member() && (resource.data.by == request.auth.uid || admin());
+    }
+
     function okPub(d) {
       return okText(d.name, 60) && d.name.size() > 0
         && d.lat is number && d.lat >= -90 && d.lat <= 90
@@ -171,7 +204,12 @@ service cloud.firestore {
         && d.taps is list && d.taps.size() <= 30
         && okOptText(d, 'note', 200)
         && okOptText(d, 'osm', 40)
-        && okTime(d, 'createdAt') && okTime(d, 'verifiedAt');
+        && okTime(d, 'createdAt') && okTime(d, 'verifiedAt')
+        // Hospodský kvíz: dny v týdnu (0–6), čas, odkaz na podnik u hospodskykviz.cz.
+        && (!('quiz' in d) || d.quiz == null
+            || (d.quiz is map && d.quiz.keys().hasOnly(['days', 'time', 'slug'])
+                && d.quiz.days is list && d.quiz.days.size() >= 1 && d.quiz.days.size() <= 7
+                && okText(d.quiz.time, 5) && okOptText(d.quiz, 'slug', 90)));
     }
 
     match /pubs/{pubId} {

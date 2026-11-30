@@ -104,6 +104,23 @@ async function createFirebaseStore() {
       bg(F.deleteDoc(F.doc(db, 'pubs', pubId, 'photosFull', id))),
     ]),
 
+    // Akce („svolej partu“): viditelné celé partě, nebo jen vybraným (audience).
+    onEvents(uid, cb) {
+      let a = [], b = [];
+      const emit = () => { const m = new Map([...a, ...b].map(e => [e.id, e])); cb([...m.values()]); };
+      const u1 = F.onSnapshot(F.query(F.collection(db, 'events'), F.where('vis', '==', 'party')), s => { a = list(s); emit(); }, logErr);
+      const u2 = F.onSnapshot(F.query(F.collection(db, 'events'), F.where('audience', 'array-contains', uid)), s => { b = list(s); emit(); }, logErr);
+      return () => { u1(); u2(); };
+    },
+    async addEvent(data) {
+      const ref = F.doc(F.collection(db, 'events'));
+      await bg(F.setDoc(ref, data));
+      return ref.id;
+    },
+    updateEvent: (id, data) => bg(F.updateDoc(F.doc(db, 'events', id), data)),
+    joinEvent: (id, uid, join) => bg(F.updateDoc(F.doc(db, 'events', id), { going: join ? F.arrayUnion(uid) : F.arrayRemove(uid) })),
+    deleteEvent: id => bg(F.deleteDoc(F.doc(db, 'events', id))),
+
     // Přátelé: jeden dokument na dvojici (id = seřazená uid spojená „_“), žádost → přijetí.
     onFriends: (uid, cb) => F.onSnapshot(
       F.query(F.collection(db, 'friends'), F.where('users', 'array-contains', uid)),
@@ -157,7 +174,7 @@ async function createFirebaseStore() {
 }
 
 function createDemoStore() {
-  const KEY = 'pivni-mapa-demo-v6';
+  const KEY = 'pivni-mapa-demo-v7';
   let state;
   try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
   if (!state) state = seed();
@@ -196,6 +213,16 @@ function createDemoStore() {
 
     onRatings: (pubId, cb) => watch(() => cb(Object.entries((state.ratings ||= {})[pubId] || {}).map(([id, r]) => ({ id, ...r })))),
     async setRating(pubId, uid, data) { ((state.ratings ||= {})[pubId] ||= {})[uid] = { ...(state.ratings[pubId][uid] || {}), ...data }; save(); },
+    onEvents: (uid, cb) => watch(() => cb((state.events ||= []).filter(e => e.vis === 'party' || e.audience?.includes(uid)).map(e => ({ ...e, going: [...e.going] })))),
+    async addEvent(data) { const id = newId(); (state.events ||= []).push({ id, ...data }); save(); return id; },
+    async updateEvent(id, data) { const e = state.events?.find(x => x.id === id); if (e) { Object.assign(e, data); save(); } },
+    async joinEvent(id, uid, join) {
+      const e = state.events?.find(x => x.id === id);
+      if (!e) return;
+      e.going = join ? [...new Set([...e.going, uid])] : e.going.filter(u => u !== uid);
+      save();
+    },
+    async deleteEvent(id) { state.events = (state.events || []).filter(x => x.id !== id); save(); },
     onFriends: (uid, cb) => watch(() => cb((state.friends ||= []).filter(f => f.users.includes(uid)).map(f => ({ ...f })))),
     async requestFriend(from, to) {
       const users = [from, to].sort();
@@ -267,6 +294,10 @@ function seed() {
       { id: 'ja_mara', users: ['ja', 'mara'], from: 'mara', to: 'ja', status: 'pending', at: now - 2 * 3600000 },
       { id: 'ja_pepa', users: ['ja', 'pepa'], from: 'pepa', to: 'ja', status: 'accepted', at: now - 5 * day },
     ],
+    events: [
+      { id: 'e1', by: 'pepa', type: 'quiz', title: 'Kvíz – hledáme 2 do týmu', pubId: 'p1', at: (() => { const d = new Date(); d.setHours(19, 0, 0, 0); return d.getTime() < now ? d.getTime() + day : d.getTime(); })(), spots: 5, going: ['pepa', 'franta', 'honza'], invited: [], audience: [], vis: 'party', note: 'Rezervace na Pepu, tým „Pivní hrdinové“.', createdAt: now - 3 * 3600000 },
+      { id: 'e2', by: 'mara', type: 'beer', title: 'Jdeme na jedno', pubId: 'p3', at: (() => { const d = new Date(); d.setHours(20, 30, 0, 0); return d.getTime() < now ? d.getTime() + day : d.getTime(); })(), spots: 0, going: ['mara'], invited: ['ja'], audience: ['mara', 'ja', 'pepa'], vis: 'friends', note: '', createdAt: now - 3600000 },
+    ],
     chats: {
       ja_pepa: {
         users: ['ja', 'pepa'], seen: { ja: now - day, pepa: now - 40 * 60000 },
@@ -280,7 +311,7 @@ function seed() {
       },
     },
     pubs: [
-      { id: 'p1', name: 'U Zlatého kohoutku', lat: 50.6611926, lng: 14.0335246, type: 'Hospoda', tags: ['Zahrádka', 'Jídlo'],
+      { id: 'p1', name: 'U Zlatého kohoutku', quiz: { days: [1], time: '19:00' }, lat: 50.6611926, lng: 14.0335246, type: 'Hospoda', tags: ['Zahrádka', 'Jídlo'],
         taps: [tap('Pilsner Urquell 12°', 0.5, 59, 'pepa', 9), tap('Kozel 11°', 0.5, 49, 'pepa', 9)],
         note: 'Nejlepší utopenci na Starým Městě.', addedBy: 'simon', createdAt: now - 120 * day, verifiedAt: now - 9 * day, verifiedBy: 'mara' },
       { id: 'p2', name: 'Pivnice Na Rožku', lat: 50.6669444, lng: 14.0147223, type: 'Pivnice', tags: ['Kuřácká', 'Šipky'],

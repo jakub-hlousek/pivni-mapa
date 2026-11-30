@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link rel="preload" href="https://tiles.openfreemap.org/styles/liberty" as="fetch" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=26">
+  <link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="90"></div>
@@ -103,6 +103,7 @@
   <!-- Počítač: Parta – lidé online, zprávy, aktivita -->
   <nav class="dock" id="dock" aria-label="Parta" hidden>
     <button class="dock__people" id="dockPeople" title="Přátelé a kdo je online"></button>
+    <button class="dock__btn" id="dockEvents" title="Akce – svolej partu"></button>
     <button class="dock__btn" id="dockChats" title="Zprávy"></button>
     <button class="dock__btn" id="dockAct" title="Aktivita party"><span class="dock__icon">⚡</span></button>
   </nav>
@@ -304,6 +305,15 @@
     </div>
   </div>
 
+  <!-- Akce: svolej partu -->
+  <div class="modal" id="eventModal">
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__card" role="dialog" aria-modal="true" aria-label="Svolat partu">
+      <button class="iconbtn x" data-close aria-label="Zavřít">✕</button>
+      <div id="evBody"></div>
+    </div>
+  </div>
+
   <!-- Sdílení -->
   <div class="modal" id="share">
     <div class="modal__backdrop" data-close></div>
@@ -326,6 +336,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=30"></script>
+  <script type="module" src="app.js?v=31"></script>
 </body>
 </html>

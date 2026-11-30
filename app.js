@@ -1,5 +1,5 @@
 /*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
-import { createStore, isDemo } from './store.js?v=16';
+import { createStore, isDemo } from './store.js?v=17';
 
 /* =========================================================
    Nastavení
@@ -182,7 +182,7 @@ function watchRatings(pubId, slot, onChange) {
    ========================================================= */
 const state = {
   user: null, profile: null, profiles: {}, pubs: null, food: [],
-  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, sort: 'near' }, friends: [], chats: [], bans: new Map(), presence: new Map(),
+  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, quiz: false, sort: 'near' }, friends: [], chats: [], bans: new Map(), presence: new Map(),
   mapMode: 'names', openId: null, hoverId: null, unsubFood: null, editing: null,
   placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
@@ -429,6 +429,22 @@ function enterApp() {
     if (state.page === 'profile') renderProfilePage(true);
     if (state.page === 'activity') renderActivity();
     if (state.page === 'chats') renderChats();
+  });
+  store.onEvents(state.user.uid, list => {
+    const first = !state.eventsLoaded;
+    const known = new Set((state.events || []).map(e => e.id));
+    state.events = list;
+    state.eventsLoaded = true;
+    const me = state.user.uid;
+    if (!first) for (const e of list) {
+      if (!known.has(e.id) && e.by !== me && e.invited?.includes(me)) {
+        toast(`📅 ${nameOf(e.by)} tě zve: ${e.title} · ${fmtWhen(e.at)}`);
+        haptic([10, 60, 10]);
+      }
+    }
+    renderDock();
+    render();
+    if (state.openId) renderDetail();
   });
   store.onChats(state.user.uid, list => {
     const first = !state.chatsLoaded;
@@ -815,6 +831,7 @@ function visiblePubs() {
     .filter(p => !level || priceLevel(p) === level)
     .filter(p => !type || p.type === type)
     .filter(p => !state.filters.friends || p.addedBy === state.user?.uid || friendIds().has(p.addedBy))
+    .filter(p => !state.filters.quiz || quizOf(p))
     .filter(p => [...tags].every(t => (p.tags || []).includes(t)))
     .filter(p => !query
       || fuzzyMatch(query, p.name)
@@ -829,7 +846,7 @@ const SORTS = {
 };
 function activeFilters() {
   const f = state.filters;
-  return (f.level ? 1 : 0) + (f.type ? 1 : 0) + f.tags.size + (f.friends ? 1 : 0);
+  return (f.level ? 1 : 0) + (f.type ? 1 : 0) + f.tags.size + (f.friends ? 1 : 0) + (f.quiz ? 1 : 0);
 }
 function renderFilterPanel() {
   const f = state.filters;
@@ -839,6 +856,7 @@ function renderFilterPanel() {
     <section><span class="label">Cena půllitru</span><div class="fp__chips">${LEVELS.map(l => chip('data-flevel', l.n, f.level === l.n, `<span class="pdot" style="--p:${l.color}"></span>${esc(l.label)}`)).join('')}</div></section>
     <section><span class="label">Typ podniku</span><div class="fp__chips">${TYPES.map(t => chip('data-ftype', t, f.type === t, esc(t))).join('')}</div></section>
     <section><span class="label">Vlastnosti</span><div class="fp__chips">${TAGS.map(t => chip('data-ftag', t, f.tags.has(t), esc(t))).join('')}</div></section>
+    <section><label class="fp__switch"><span><b>🧠 Hospodský kvíz</b><small class="muted">Jen hospody, kde se hraje kvíz</small></span><input type="checkbox" id="fpQuiz"${f.quiz ? ' checked' : ''}><i></i></label></section>
     ${isGuest() ? '' : `<section><label class="fp__switch"><span><b>👥 Jen od přátel</b><small class="muted">Hospody, které přidali tví přátelé (a ty)</small></span><input type="checkbox" id="fpFriends"${f.friends ? ' checked' : ''}><i></i></label></section>`}`;
   const n = visiblePubs().length;
   $('#fpShow').textContent = `Zobrazit ${n} ${plural(n, 'hospodu', 'hospody', 'hospod')}`;
@@ -899,7 +917,189 @@ function cardHtml(p, i) {
     <span class="card__dist">${fmtDist(p._d)}</span>
     <span class="card__meta">${esc(p.type)}${priceHtml(p) ? '<span class="sep">·</span>' + priceHtml(p) : ''}</span>
     ${taps ? `<span class="card__taps">${taps}</span>` : ''}
+    ${cardBadges(p)}
   </button>`;
+}
+function cardBadges(p) {
+  const out = [];
+  const ev = eventsAt(p.id)[0];
+  if (ev) out.push(`<span class="cbadge cbadge--ev">📅 ${esc(fmtWhen(ev.at))} · ${ev.going.length} ${plural(ev.going.length, 'jde', 'jdou', 'jde')}</span>`);
+  const q = quizOf(p);
+  if (q) out.push(`<span class="cbadge${quizToday(p) ? ' cbadge--today' : ''}">🧠 Kvíz ${quizToday(p) ? 'dnes ' + esc(q.time || '') : esc(quizLabel(q))}</span>`);
+  return out.length ? `<span class="card__badges">${out.join('')}</span>` : '';
+}
+
+/* ---------- Hospodský kvíz ---------- */
+const DAYS = ['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'];
+const DAYS_FULL = ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'];
+const DAYS_IN = ['v neděli', 'v pondělí', 'v úterý', 've středu', 've čtvrtek', 'v pátek', 'v sobotu'];
+function quizOf(p) {
+  const q = p?.quiz;
+  if (!q || !Array.isArray(q.days) || !q.days.length) return null;
+  return { days: q.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6), time: /^\d{1,2}:\d{2}$/.test(q.time || '') ? q.time : '', slug: /^[a-z0-9-]{1,90}$/.test(q.slug || '') ? q.slug : '' };
+}
+const quizToday = p => !!quizOf(p)?.days.includes(new Date().getDay());
+const quizLabel = q => `${[...q.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DAYS[d]).join(' + ')}${q.time ? ' ' + q.time : ''}`;
+const quizUrl = q => (q.slug ? `https://www.hospodskykviz.cz/hospody/${q.slug}` : 'https://www.hospodskykviz.cz/hospody');
+function quizHtml(p) {
+  const q = quizOf(p);
+  if (!q) return '';
+  const today = quizToday(p);
+  return `<div class="quizbar${today ? ' quizbar--today' : ''}">
+    <span class="quizbar__icon">🧠</span>
+    <span class="quizbar__txt"><b>Hospodský kvíz${today ? ' dnes!' : ''}</b><small>Každý týden: ${esc([...q.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DAYS_FULL[d]).join(' a '))}${q.time ? ' od ' + esc(q.time) : ''}</small></span>
+    <a class="btn btn--ghost btn--sm" href="${esc(quizUrl(q))}" target="_blank" rel="noopener">Rezervace ↗</a>
+    <button class="btn btn--sm" data-act="quizteam">Sehnat tým</button>
+  </div>`;
+}
+// Tři podniky z naší mapy, kde se Hospodský kvíz hraje (podle hospodskykviz.cz, listopad 2026).
+const KNOWN_QUIZ = [
+  { match: /na plech/i, quiz: { days: [2, 4], time: '19:00', slug: 'pub-na-plech-ut-zizkov' } },
+  { match: /srdcovka u drsnejch/i, quiz: { days: [0], time: '19:00', slug: 'srdcovka-u-drsnejch-stodulky' } },
+  { match: /churchill/i, quiz: { days: [5], time: '18:00', slug: 'turnovska-pivnice-churchill-vinohrady' } },
+];
+
+/* ---------- Akce: svolej partu ---------- */
+const EVENT_TYPES = { beer: { icon: '🍺', label: 'Jdeme na pivo' }, quiz: { icon: '🧠', label: 'Kvíz' }, other: { icon: '🎉', label: 'Jiné' } };
+const EVENT_KEEP = 4 * 3600000; // akce je vidět ještě 4 h po začátku
+function upcomingEvents() {
+  const now = Date.now();
+  return (state.events || []).filter(e => e.at > now - EVENT_KEEP && pubById(e.pubId)).sort((a, b) => a.at - b.at);
+}
+const eventsAt = pubId => upcomingEvents().filter(e => e.pubId === pubId && e.at - Date.now() < 36 * 3600000);
+function pendingInvites() {
+  const me = state.user?.uid;
+  return upcomingEvents().filter(e => e.by !== me && e.invited?.includes(me) && !e.going.includes(me));
+}
+function fmtWhen(at) {
+  const d = new Date(at), now = new Date();
+  const t = d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
+  if (at <= Date.now()) return 'teď';
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(now)) / 86400000);
+  if (diff === 0) return `dnes ${t}`;
+  if (diff === 1) return `zítra ${t}`;
+  if (diff < 7) return `${DAYS[d.getDay()]} ${t}`;
+  return `${d.getDate()}. ${d.getMonth() + 1}. ${t}`;
+}
+function eventCardHtml(e, { compact } = {}) {
+  const me = state.user?.uid;
+  const p = pubById(e.pubId);
+  const T = EVENT_TYPES[e.type] || EVENT_TYPES.other;
+  const going = e.going.includes(me);
+  const full = e.spots > 0 && e.going.length >= e.spots;
+  const missing = e.spots > 0 ? Math.max(0, e.spots - e.going.length) : 0;
+  const invitedMe = e.invited?.includes(me) && !going && e.by !== me;
+  return `<article class="ev${invitedMe ? ' ev--invite' : ''}${e.at <= Date.now() ? ' ev--live' : ''}" data-ev="${esc(e.id)}">
+    <div class="ev__top">
+      <span class="ev__icon">${T.icon}</span>
+      <div class="ev__main">
+        <b class="ev__title">${esc(e.title || T.label)}</b>
+        <span class="ev__meta">${esc(fmtWhen(e.at))}${compact ? '' : ` · <button class="linkbtn" data-open-pub="${esc(e.pubId)}">${esc(p?.name || '')}</button>`}</span>
+      </div>
+      ${e.spots > 0 ? `<span class="ev__spots${full ? ' full' : ''}">${full ? 'plno' : `hledáme ${missing}`}</span>` : ''}
+    </div>
+    ${e.note ? `<p class="ev__note">„${esc(e.note)}“</p>` : ''}
+    <div class="ev__bottom">
+      <span class="ev__people">${e.going.slice(0, 6).map(u => `<span data-profile="${esc(u)}">${avatarHtml(u, 'avatar--xs')}</span>`).join('')}<small class="muted">${e.going.length}${e.spots ? '/' + e.spots : ''} ${plural(e.going.length, 'jde', 'jdou', 'jde')}${invitedMe ? ` · ${esc(nameOf(e.by))} tě zve` : ''}</small></span>
+      ${e.by === me
+        ? `<button class="btn btn--ghost btn--sm" data-evact="cancel">Zrušit</button>`
+        : going
+          ? `<button class="btn btn--ghost btn--sm" data-evact="leave">Jdu ✓</button>`
+          : `<button class="btn btn--sm" data-evact="join"${full ? ' disabled' : ''}>${full ? 'Plno' : 'Přidám se'}</button>`}
+    </div>
+  </article>`;
+}
+function eventsTabHtml() {
+  const list = upcomingEvents();
+  const inv = pendingInvites();
+  return `<button class="btn wide ev-new" data-evnew>📅 Svolat partu</button>
+    ${inv.length ? `<p class="label" style="margin:16px 2px 8px">Zve tě</p>${inv.map(e => eventCardHtml(e)).join('')}` : ''}
+    <p class="label" style="margin:16px 2px 8px">Co se chystá</p>
+    ${list.filter(e => !inv.includes(e)).map(e => eventCardHtml(e)).join('') || '<p class="fine">Zatím nic. Buď první a svolej partu – na pivo, na kvíz, kamkoli.</p>'}`;
+}
+async function eventAction(btn) {
+  const card = btn.closest('[data-ev]');
+  const e = (state.events || []).find(x => x.id === card?.dataset.ev);
+  if (!e) return;
+  const me = state.user.uid, act = btn.dataset.evact;
+  try {
+    if (act === 'join') { await store.joinEvent(e.id, me, true); haptic([10, 40, 10]); toast('Jsi tam. Na zdraví! 🍻'); }
+    if (act === 'leave') {
+      if (!(await confirmDialog('Nakonec nejdeš?', 'Nejdu', { tone: 'ok', cancel: 'Jdu' }))) return;
+      await store.joinEvent(e.id, me, false);
+    }
+    if (act === 'cancel') {
+      if (!(await confirmDialog('Zrušit akci?', 'Zrušit', { sub: 'Zmizí všem, kdo se přidali.' }))) return;
+      await store.deleteEvent(e.id);
+      toast('Akce zrušena.');
+    }
+  } catch (err) { fail(err); }
+}
+
+function openEventEditor(pubId, type) {
+  if (needAccount('people')) return;
+  const p = pubById(pubId);
+  const q = quizOf(p);
+  const t = type || (q && quizToday(p) ? 'quiz' : 'beer');
+  const fr = [...friendIds()];
+  const pubs = [...(state.pubs || [])].sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+  const defTime = t === 'quiz' && q?.time ? q.time : '19:00';
+  const day0 = t === 'quiz' && q && !quizToday(p)
+    ? [1, 2, 3, 4, 5, 6].find(k => q.days.includes((new Date().getDay() + k) % 7)) || 0 : 0;
+  state.evDraft = { type: t, invited: new Set(), vis: 'friends', day: day0 };
+  $('#evBody').innerHTML = `<form id="evForm" class="stack">
+    <h2 class="h-title">Svolat partu</h2>
+    <div class="seg-tabs seg-tabs--3">${Object.entries(EVENT_TYPES).map(([k, v]) => `<button type="button" data-evtype="${k}" aria-selected="${t === k}">${v.icon} ${v.label}</button>`).join('')}</div>
+    <label class="field"><span class="label">Kam</span>
+      <select class="input" name="pub" required>${pubs.map(x => `<option value="${esc(x.id)}"${x.id === pubId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <div class="field"><span class="label">Kdy</span>
+      <div class="row row--wrap" id="evDays">${['Dnes', 'Zítra', 'Pozítří'].map((l, i) => `<button type="button" class="chip chip--flat" data-evday="${i}" aria-pressed="${i === day0}">${l}</button>`).join('')}
+        ${day0 > 2 ? `<button type="button" class="chip chip--flat" data-evday="${day0}" aria-pressed="true">${DAYS_IN[(new Date().getDay() + day0) % 7]}</button>` : ''}
+        <input class="input ev-time" name="time" type="time" value="${defTime}" required></div></div>
+    <label class="field"><span class="label">Název</span><input class="input" name="title" maxlength="80" placeholder="${t === 'quiz' ? 'Kvíz – hledáme lidi do týmu' : 'Jdeme na jedno'}"></label>
+    <label class="field ev-spots"${t === 'beer' ? ' hidden' : ''}><span class="label">Kolik nás má být (i s tebou)</span><input class="input" name="spots" type="number" min="0" max="20" value="${t === 'quiz' ? 5 : 0}"><span class="fine">0 = kolik přijde, tolik přijde. Tým na Hospodský kvíz má max. 6 lidí.</span></label>
+    ${fr.length ? `<div class="field"><span class="label">Označ, koho zveš</span><div class="row row--wrap" id="evInv">${fr.map(u => `<button type="button" class="chip chip--flat ev-inv" data-evinv="${esc(u)}" aria-pressed="false">${avatarHtml(u, 'avatar--xs')} ${esc(nameOf(u))}</button>`).join('')}</div></div>` : ''}
+    <div class="field"><span class="label">Kdo to uvidí</span>
+      <div class="seg-tabs seg-tabs--2"><button type="button" data-evvis="friends" aria-selected="true">👥 Jen přátelé</button><button type="button" data-evvis="party" aria-selected="false">🍻 Celá parta</button></div></div>
+    <label class="field"><span class="label">Poznámka</span><input class="input" name="note" maxlength="200" placeholder="Rezervace na Pepu, sraz před hospodou…"></label>
+    <button class="btn btn--big">📅 Svolat</button>
+    <p class="fine">Akce ukazuje jen hospodu a čas, nikdy tvou polohu.</p>
+  </form>`;
+  openModal('eventModal');
+}
+async function saveEvent(f) {
+  const d = state.evDraft, me = state.user.uid;
+  const [hh, mm] = f.time.value.split(':').map(Number);
+  const when = new Date();
+  when.setDate(when.getDate() + (d.day || 0));
+  when.setHours(hh || 19, mm || 0, 0, 0);
+  if (when.getTime() < Date.now() - 30 * 60000) { toast('Tenhle čas už byl. Vyber pozdější.'); return; }
+  const invited = [...d.invited];
+  const T = EVENT_TYPES[d.type];
+  const data = {
+    by: me, type: d.type, title: f.title.value.trim().slice(0, 80) || (d.type === 'quiz' ? 'Kvíz – hledáme lidi do týmu' : T.label),
+    pubId: f.pub.value, at: when.getTime(), spots: d.type === 'beer' ? 0 : Math.max(0, Math.min(20, Number(f.spots.value) || 0)),
+    going: [me], invited, vis: d.vis,
+    audience: d.vis === 'friends' ? [...new Set([me, ...friendIds(), ...invited])] : [],
+    note: f.note.value.trim().slice(0, 200), createdAt: Date.now(),
+  };
+  try {
+    await store.addEvent(data);
+    closeModal('eventModal');
+    haptic([10, 40, 10]);
+    toast(invited.length ? `Svoláno! Pozvánka šla ${invited.length} ${plural(invited.length, 'člověku', 'lidem', 'lidem')}.` : 'Svoláno! 📅');
+  } catch (err) { fail(err); }
+}
+
+/* ---------- Pub detail: kvíz a akce ---------- */
+function pubEventsHtml(p) {
+  const list = eventsAt(p.id);
+  return `<section class="section">
+    <div class="section__head"><span class="label">Akce tady</span>${list.length ? `<span class="muted">${list.length}</span>` : ''}</div>
+    ${list.map(e => eventCardHtml(e, { compact: true })).join('')}
+    <button class="btn btn--ghost wide" data-act="newevent">📅 Svolat partu sem</button>
+  </section>`;
 }
 
 // Filtry jdou posouvat i myší: kolečkem, tažením a šipkami na okrajích.
@@ -945,7 +1145,8 @@ function renderChips() {
   const types = TYPES.map(t => `<button class="chip" data-type="${esc(t)}" aria-pressed="${f.type === t}">${esc(t)}</button>`).join('');
   const tags = FILTER_TAGS.map(t => `<button class="chip" data-tag="${esc(t)}" aria-pressed="${f.tags.has(t)}">${esc(t)}</button>`).join('');
   const friends = `<button class="chip" data-friends aria-pressed="${f.friends}">👥 Od přátel</button>`;
-  $('#chips').innerHTML = levels + types + tags + (isGuest() ? '' : friends);
+  const quiz = `<button class="chip" data-quiz aria-pressed="${f.quiz}">🧠 Kvízy</button>`;
+  $('#chips').innerHTML = levels + quiz + types + tags + (isGuest() ? '' : friends);
   updateChipNav();
 }
 
@@ -1268,6 +1469,9 @@ function renderDetail() {
       ${friendIds().size ? `<button class="action" data-act="send">${ICON.chat}Poslat</button>` : ''}
     </div>
 
+    ${quizHtml(p)}
+    ${isGuest() ? '' : pubEventsHtml(p)}
+
     <section class="section">
       <div class="section__head"><span class="label">Na čepu</span></div>
       ${taps.length
@@ -1459,6 +1663,14 @@ function openEditor(pub, pos, { noPin = false } = {}) {
         <div id="tapRows"></div>
         <button type="button" class="addrow" id="addTap">+ Další pivo</button>
       </fieldset>
+      <fieldset class="field quiz-ed" style="border:0;padding:0;margin:0">
+        <label class="check"><input type="checkbox" name="quizOn"${quizOf(p) ? ' checked' : ''}><span>🧠 Hraje se tu Hospodský kvíz</span></label>
+        <div class="quiz-ed__more"${quizOf(p) ? '' : ' hidden'}>
+          <div class="seg">${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="chip chip--radio"><input type="checkbox" name="quizDay" value="${d}"${quizOf(p)?.days.includes(d) ? ' checked' : ''}>${DAYS[d]}</label>`).join('')}</div>
+          <div class="row"><label class="field" style="margin:0"><span class="label">Od</span><input class="input" type="time" name="quizTime" value="${esc(quizOf(p)?.time || '19:00')}"></label>
+          <label class="field" style="margin:0;flex:2"><span class="label">Odkaz na hospodskykviz.cz</span><input class="input" name="quizLink" inputmode="url" placeholder="https://www.hospodskykviz.cz/hospody/…" value="${quizOf(p)?.slug ? esc(quizUrl(quizOf(p))) : ''}"></label></div>
+        </div>
+      </fieldset>
       <label class="field"><span class="label">Poznámka</span><textarea class="input" name="note" maxlength="200" placeholder="Proč sem chodíme?">${esc(p.note)}</textarea></label>
       <button class="btn btn--big" id="saveBtn">${pub ? 'Uložit změny' : 'Přidat na mapu'}</button>
     </div>`;
@@ -1481,6 +1693,7 @@ function openEditor(pub, pos, { noPin = false } = {}) {
     }
   }
   checkDuplicate(p.name);
+  f.quizOn.onchange = () => { $('.quiz-ed__more', f).hidden = !f.quizOn.checked; };
   openModal('editor');
   if (!pub) setTimeout(() => nameInput.focus(), 400);
 }
@@ -1667,6 +1880,13 @@ async function saveEditor(e) {
     tags: $$('[name="tags"]:checked', f).map(i => i.value),
     taps,
     note: f.querySelector('[name="note"]').value.trim(),
+    quiz: (() => {
+      if (!f.quizOn?.checked) return null;
+      const days = $$('[name="quizDay"]:checked', f).map(i => Number(i.value));
+      if (!days.length) return null;
+      const m = String(f.quizLink.value || '').match(/hospodskykviz\.cz\/hospody\/([a-z0-9-]{1,90})/);
+      return { days, time: f.quizTime.value || '19:00', ...(m ? { slug: m[1] } : {}) };
+    })(),
     verifiedAt: now,
     verifiedBy: uid,
   };
@@ -2253,7 +2473,7 @@ function startHeartbeat() {
    Parta: samostatná část vpravo (přátelé, kdo je online, zprávy, aktivita)
    Na počítači šuplík vpravo, který neblokuje mapu; na mobilu přes celou obrazovku.
    ========================================================= */
-const SOCIAL_TABS = [['friends', 'Přátelé'], ['chats', 'Zprávy'], ['activity', 'Aktivita']];
+const SOCIAL_TABS = [['events', 'Akce'], ['friends', 'Přátelé'], ['chats', 'Zprávy'], ['activity', 'Aktivita']];
 function socialPeople() {
   const me = state.user?.uid, fr = friendIds();
   const all = Object.keys(state.profiles).filter(u => u !== me && u !== 'simon' && !isBannedUid(u));
@@ -2275,8 +2495,11 @@ function renderDock() {
     : '<span class="dock__icon">👥</span>'}
     <span class="dock__count">${onlineCount() ? `${onlineCount()} online` : 'Parta'}</span>${reqs ? `<b class="dock__badge">${reqs}</b>` : ''}`;
   $('#dockChats').innerHTML = `<span class="dock__icon">💬</span>${unread ? `<b class="dock__badge">${unread}</b>` : ''}`;
-  $('#dockFab').innerHTML = `<span class="dock__icon">👥</span>${unread + reqs ? `<b class="dock__badge">${unread + reqs}</b>` : online.length ? `<i class="online-dot"></i>` : ''}`;
-  $('#dockFab').setAttribute('aria-label', `Parta${unread + reqs ? ` (${unread + reqs} novinek)` : ''}`);
+  const inv = pendingInvites().length, soon = upcomingEvents().filter(e => e.at - Date.now() < 24 * 3600000).length;
+  $('#dockEvents').innerHTML = `<span class="dock__icon">📅</span>${inv ? `<b class="dock__badge">${inv}</b>` : soon ? `<b class="dock__badge dock__badge--soft">${soon}</b>` : ''}`;
+  const news = unread + reqs + inv;
+  $('#dockFab').innerHTML = `<span class="dock__icon">👥</span>${news ? `<b class="dock__badge">${news}</b>` : online.length ? `<i class="online-dot"></i>` : ''}`;
+  $('#dockFab').setAttribute('aria-label', `Parta${news ? ` (${news} novinek)` : ''}`);
   if (state.page === 'social') renderSocial(true);
 }
 function openSocial(tab) {
@@ -2302,13 +2525,14 @@ function renderSocial(keep) {
       <span class="muted"><i class="live${onlineCount() ? '' : ' off'}"></i> ${onlineCount()} online</span>
     </header>
     <div class="seg-tabs" role="tablist">${SOCIAL_TABS.map(([k, l]) => {
-      const n = k === 'chats' ? unread : k === 'friends' ? reqs : 0;
+      const n = k === 'chats' ? unread : k === 'friends' ? reqs : k === 'events' ? pendingInvites().length : 0;
       return `<button role="tab" aria-selected="${tab === k}" data-stab="${k}">${l}${n ? ` <b class="count-badge">${n}</b>` : ''}</button>`;
     }).join('')}</div>
     <div id="socialInner" class="social__inner"></div>
   </div>`;
   if (tab === 'chats') renderChats();
   else if (tab === 'activity') renderActivity();
+  else if (tab === 'events') $('#socialInner').innerHTML = eventsTabHtml();
   else $('#socialInner').innerHTML = friendsTabHtml();
   if (keep) $('#pageBody').scrollTop = scroll;
 }
@@ -2763,6 +2987,7 @@ function renderAdmin() {
   } else {
     body = `<div class="stack">
       <button class="btn btn--ghost" data-admin="check">Zkontrolovat polohy hospod (OpenStreetMap)</button>
+      <button class="btn btn--ghost" data-admin="quizfill">🧠 Doplnit Hospodský kvíz u známých hospod (${(state.pubs || []).filter(p => !quizOf(p) && KNOWN_QUIZ.some(k => k.match.test(p.name))).length})</button>
       <a class="btn btn--ghost" href="import.html">Stránka pro import hospod</a>
       <p class="fine">Přihlásit se může kdokoli s Google účtem. Nové lidi najdeš v Lidé → Ke schválení: Chábra necháš, ostatní vyhodíš. Vyhozený už nic nepřidá, neohodnotí ani nenapíše (hlídá to databáze).</p>
     </div>`;
@@ -2831,6 +3056,13 @@ async function adminAction(btn) {
       await store.deletePub(id);
     }
     if (act === 'check') { closeModal('page'); checkPositions(); return; }
+    if (act === 'quizfill') {
+      const todo = (state.pubs || []).map(p => ({ p, k: KNOWN_QUIZ.find(k => k.match.test(p.name)) })).filter(x => x.k && !quizOf(x.p));
+      for (const { p, k } of todo) await store.updatePub(p.id, { quiz: k.quiz });
+      toast(todo.length ? `Kvíz doplněn u ${todo.length} ${plural(todo.length, 'hospody', 'hospod', 'hospod')}: ${todo.map(x => x.p.name).join(', ')}` : 'Nic k doplnění.');
+      renderAdmin();
+      return;
+    }
     toast('Hotovo.');
   } catch (err) { fail(err); }
 }
@@ -2940,6 +3172,9 @@ function bindPages() {
     if (fb) { friendAction(fb); return; }
     const pfb = t.closest('[data-pf]');
     if (pfb) { state.peopleFilter = pfb.dataset.pf; state.adminTab = 'people'; renderAdmin(); return; }
+    const evb = t.closest('[data-evact]');
+    if (evb) { eventAction(evb); return; }
+    if (t.closest('[data-evnew]')) { openEventEditor(state.openId || null); return; }
     const st = t.closest('[data-stab]');
     if (st) {
       state.socialTab = st.dataset.stab;
@@ -3015,9 +3250,31 @@ function bindUi() {
   $('#inviteBtn').onclick = () => openShare({ heading: 'Pozvat chábry', sub: 'Pošli kámošům odkaz na Zaplout', title: 'Zaplout', text: 'Chábři, máme vlastní pivní mapu 🍺 Kam dneska zaplujem?', url: location.origin + location.pathname });
   $('#chatsBtn').onclick = () => openSocial('chats');
   $('#dockPeople').onclick = () => openSocial('friends');
+  $('#dockEvents').onclick = () => openSocial('events');
+  const evm = $('#eventModal');
+  evm.addEventListener('click', e => {
+    const t = e.target, d = state.evDraft;
+    if (t.closest('[data-close]')) { closeModal('eventModal'); return; }
+    const ty = t.closest('[data-evtype]');
+    if (ty && d) {
+      d.type = ty.dataset.evtype;
+      $$('[data-evtype]', evm).forEach(b => b.setAttribute('aria-selected', b === ty));
+      const sp = $('.ev-spots', evm); sp.hidden = d.type === 'beer';
+      if (d.type === 'quiz' && !(Number(sp.querySelector('input').value) > 0)) sp.querySelector('input').value = 5;
+      $('[name="title"]', evm).placeholder = d.type === 'quiz' ? 'Kvíz – hledáme lidi do týmu' : d.type === 'beer' ? 'Jdeme na jedno' : 'Co se chystá?';
+      return;
+    }
+    const dy = t.closest('[data-evday]');
+    if (dy && d) { d.day = Number(dy.dataset.evday); $$('[data-evday]', evm).forEach(b => b.setAttribute('aria-pressed', b === dy)); return; }
+    const vs = t.closest('[data-evvis]');
+    if (vs && d) { d.vis = vs.dataset.evvis; $$('[data-evvis]', evm).forEach(b => b.setAttribute('aria-selected', b === vs)); return; }
+    const iv = t.closest('[data-evinv]');
+    if (iv && d) { const u = iv.dataset.evinv; d.invited.has(u) ? d.invited.delete(u) : d.invited.add(u); iv.setAttribute('aria-pressed', d.invited.has(u)); }
+  });
+  evm.addEventListener('submit', e => { e.preventDefault(); saveEvent(e.target); });
   $('#dockChats').onclick = () => openSocial('chats');
   $('#dockAct').onclick = () => openSocial('activity');
-  $('#dockFab').onclick = () => openSocial(unreadChats().length ? 'chats' : 'friends');
+  $('#dockFab').onclick = () => openSocial(pendingInvites().length ? 'events' : unreadChats().length ? 'chats' : incomingRequests().length ? 'friends' : upcomingEvents().length ? 'events' : 'friends');
   bindPages();
   document.addEventListener('pointerdown', e => {
     if (!$('#profileMenu').hidden && !e.target.closest('#profileMenu, #meBtn')) closeProfileMenu();
@@ -3054,9 +3311,12 @@ function bindUi() {
     haptic(6);
     filtersChanged();
   });
-  $('#filters').addEventListener('change', e => { if (e.target.id === 'fpFriends') { state.filters.friends = e.target.checked; filtersChanged(); } });
+  $('#filters').addEventListener('change', e => {
+    if (e.target.id === 'fpFriends') { state.filters.friends = e.target.checked; filtersChanged(); }
+    if (e.target.id === 'fpQuiz') { state.filters.quiz = e.target.checked; filtersChanged(); }
+  });
   $('#fpReset').onclick = () => {
-    Object.assign(state.filters, { level: null, type: null, friends: false, sort: 'near' });
+    Object.assign(state.filters, { level: null, type: null, friends: false, quiz: false, sort: 'near' });
     state.filters.tags.clear();
     filtersChanged();
   };
@@ -3067,6 +3327,7 @@ function bindUi() {
     if (b.dataset.level) { const n = Number(b.dataset.level); f.level = f.level === n ? null : n; }
     if (b.dataset.type) f.type = f.type === b.dataset.type ? null : b.dataset.type;
     if (b.dataset.tag) f.tags.has(b.dataset.tag) ? f.tags.delete(b.dataset.tag) : f.tags.add(b.dataset.tag);
+    if ('quiz' in b.dataset) f.quiz = !f.quiz;
     if ('friends' in b.dataset) {
       f.friends = !f.friends;
       if (f.friends && !friendIds().size) toast('Zatím nemáš žádné přátele. Přidáš je v profilu.');
@@ -3122,8 +3383,14 @@ function bindUi() {
     if (rb) { rate(rb); return; }
     const v = e.target.closest('[data-verdict]');
     if (v) { v.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === v)); return; }
+    const evb = e.target.closest('[data-evact]');
+    if (evb) { eventAction(evb); return; }
     const a = e.target.closest('[data-act]');
     if (!a) return;
+    if (a.dataset.act === 'newevent' || a.dataset.act === 'quizteam') {
+      openEventEditor(e.target.closest('.insp') ? state.inspectId : state.openId, a.dataset.act === 'quizteam' ? 'quiz' : null);
+      return;
+    }
     if (isGuest() && ['verify', 'edit', 'move', 'delete', 'send'].includes(a.dataset.act)) { needAccount(a.dataset.act === 'send' ? 'people' : 'edit'); return; }
     const inPreview = !!e.target.closest('.insp');
     const p = pubById(inPreview ? state.inspectId : state.openId);

@@ -1124,3 +1124,45 @@ body.map-ready #map { opacity: 1; transform: none; }
 .online-strip__item small { font-size: 11.5px; font-weight: 600; max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .online-strip__item .online-dot { width: 13px; height: 13px; }
 @media (min-width: 900px) { .dock__people .dock__badge { right: auto; left: 0; } }
+
+/* Hospodský kvíz */
+.card__badges { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cbadge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.cbadge--today { background: color-mix(in srgb, #7B4FB0 16%, var(--surface)); color: #6A3FA0; }
+.cbadge--ev { background: color-mix(in srgb, #2F9E6B 16%, var(--surface)); color: #237A52; }
+.quizbar { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; padding: 12px 12px 12px 14px; border-radius: 18px; background: var(--surface-2); flex-wrap: wrap; }
+.quizbar--today { background: color-mix(in srgb, #7B4FB0 14%, var(--surface)); }
+.quizbar__icon { font-size: 26px; }
+.quizbar__txt { flex: 1; min-width: 140px; display: grid; gap: 1px; }
+.quizbar__txt b { font-size: 15px; }
+.quizbar__txt small { font-size: 12.5px; color: var(--ink-3); }
+.quiz-ed .check { margin-bottom: 8px; }
+.quiz-ed__more { display: grid; gap: 10px; padding: 12px; border-radius: 14px; background: var(--surface-2); }
+
+/* Akce */
+.ev { display: grid; gap: 8px; padding: 14px; margin-bottom: 10px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-1); animation: rise .35s var(--ease) both; }
+.ev--invite { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.ev--live { border-color: #2F9E6B; }
+.ev__top { display: flex; align-items: flex-start; gap: 10px; }
+.ev__icon { font-size: 26px; line-height: 1; }
+.ev__main { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.ev__title { font-size: 15px; font-weight: 700; }
+.ev__meta { font-size: 13px; color: var(--ink-3); }
+.ev__meta .linkbtn { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.ev__spots { flex: none; padding: 3px 9px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: #B87414; font-size: 12px; font-weight: 800; }
+.ev__spots.full { background: var(--surface-2); color: var(--ink-3); }
+.ev__note { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+.ev__bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ev__people { display: flex; align-items: center; gap: 0; min-width: 0; }
+.ev__people > span { margin-right: -6px; cursor: pointer; }
+.ev__people .avatar { box-shadow: 0 0 0 2px var(--surface); }
+.ev__people small { margin-left: 12px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-new { margin-top: 2px; }
+.seg-tabs--3 { grid-template-columns: repeat(3, 1fr); position: static; margin: 0; }
+.seg-tabs--2 { grid-template-columns: repeat(2, 1fr); position: static; margin: 0; }
+.seg-tabs { grid-template-columns: repeat(4, 1fr); }
+.ev-time { width: 128px; flex: 0 0 auto !important; height: 36px; padding: 0 10px; }
+.ev-inv { display: inline-flex; align-items: center; gap: 6px; }
+.ev-inv[aria-pressed="true"], #evDays .chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+#eventModal { z-index: 87; }
+.dock__badge--soft { background: var(--ink-2); }
