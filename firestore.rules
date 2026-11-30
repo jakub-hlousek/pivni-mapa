@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // Pivní mapa – kdo smí co.
-// Číst a přidávat může každý přihlášený. Mazat jen svoje (správce cokoli).
+// Mapu může číst i host; přidávat, hodnotit a psát jen přihlášení přes Google. Mazat jen svoje (správce cokoli).
 // Každé pole má kontrolu typu a délky, aby do databáze nešlo nic nečekaného.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -11,7 +11,11 @@ service cloud.firestore {
     //   return request.auth != null
     //     && request.auth.token.email in ['ja@gmail.com', 'pepa@gmail.com'];
     // }
+    // Člen party = přihlášený přes Google. Host (anonymní účet) smí jen číst mapu.
     function member() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function signedIn() {
       return request.auth != null;
     }
 
@@ -80,10 +84,10 @@ service cloud.firestore {
 
     // Statistiky do profilů a správy webu: čtení hodnocení a jídel napříč hospodami.
     match /{path=**}/ratings/{uid} {
-      allow read: if member();
+      allow read: if signedIn();
     }
     match /{path=**}/food/{foodId} {
-      allow read: if member();
+      allow read: if signedIn();
     }
 
     // Přátelé: dokument na dvojici, id = seřazená uid spojená „_“.
@@ -153,7 +157,7 @@ service cloud.firestore {
     }
 
     match /pubs/{pubId} {
-      allow read: if member();
+      allow read: if signedIn();
       allow create: if member()
         && asAuthor(request.resource.data.addedBy)
         && asAuthor(request.resource.data.verifiedBy)
@@ -172,7 +176,7 @@ service cloud.firestore {
 
       // Hodnocení party: jeden dokument na člověka, měnit smí jen svoje, známky 1–5.
       match /ratings/{uid} {
-        allow read: if member();
+        allow read: if signedIn();
         allow write: if member() && uid == request.auth.uid
           && request.resource.data.keys().hasOnly(['pipe', 'service', 'foam', 'vibe', 'wc', 'at'])
           && okStar(request.resource.data, 'pipe') && okStar(request.resource.data, 'service')
@@ -182,7 +186,7 @@ service cloud.firestore {
 
       // Fotky od party: lehký náhled pro galerii, plné rozlišení zvlášť (stáhne se až při zvětšení).
       match /photos/{photoId} {
-        allow read: if member();
+        allow read: if signedIn();
         allow create: if member()
           && request.resource.data.keys().hasOnly(['thumb', 'by', 'at'])
           && request.resource.data.by == request.auth.uid
@@ -192,7 +196,7 @@ service cloud.firestore {
         allow delete: if member() && (resource.data.by == request.auth.uid || admin());
       }
       match /photosFull/{photoId} {
-        allow read: if member();
+        allow read: if signedIn();
         allow create: if member()
           && request.resource.data.keys().hasOnly(['data', 'by', 'at'])
           && request.resource.data.by == request.auth.uid
@@ -203,7 +207,7 @@ service cloud.firestore {
       }
 
       match /food/{foodId} {
-        allow read: if member();
+        allow read: if signedIn();
         allow create: if member()
           && request.resource.data.by == request.auth.uid
           && okText(request.resource.data.dish, 60) && request.resource.data.dish.size() > 0

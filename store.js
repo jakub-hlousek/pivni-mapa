@@ -35,7 +35,7 @@ async function createFirebaseStore() {
   const logErr = err => console.warn('Odběr dat:', err?.code || err);
 
   return {
-    onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, name: u.displayName || '', email: u.email || '', photo: u.photoURL || '' } : null)),
+    onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, name: u.displayName || '', email: u.email || '', photo: u.photoURL || '', guest: u.isAnonymous } : null)),
     async signIn() {
       const provider = new A.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
@@ -49,6 +49,8 @@ async function createFirebaseStore() {
         }
       }
     },
+    // Host: anonymní účet, jen ke čtení (hlídají pravidla databáze).
+    signInGuest: () => A.signInAnonymously(auth),
     signOut: () => A.signOut(auth),
 
     async getProfile(uid) {
@@ -155,11 +157,14 @@ function createDemoStore() {
   const newId = () => Math.random().toString(36).slice(2, 10);
   let user = null;
   let userCb = () => {};
+  const setUser = u => { user = u; try { u ? sessionStorage.setItem('pm-demo-user', JSON.stringify(u)) : sessionStorage.removeItem('pm-demo-user'); } catch { /* nic */ } userCb(u); };
 
   return {
-    onUser: cb => { userCb = cb; cb(user); },
-    async signIn() { user = { uid: 'ja', name: '', email: '' }; userCb(user); },
-    async signOut() { user = null; userCb(null); },
+    // Ukázka si pamatuje přihlášení v rámci karty (jako skutečné přihlášení přežije obnovení stránky).
+    onUser: cb => { userCb = cb; try { user = JSON.parse(sessionStorage.getItem('pm-demo-user')); } catch { user = null; } cb(user); },
+    async signIn() { setUser({ uid: 'ja', name: '', email: '' }); },
+    async signInGuest() { setUser({ uid: 'host', name: '', email: '', guest: true }); },
+    async signOut() { setUser(null); },
 
     async getProfile(uid) { return state.profiles[uid] || null; },
     async saveProfile(uid, data) { state.profiles[uid] = { ...state.profiles[uid], ...data }; save(); },

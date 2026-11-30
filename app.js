@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=11';
+import { createStore, isDemo } from './store.js?v=12';
 
 /* =========================================================
    Nastavení
@@ -131,7 +131,7 @@ function ratingsHtml(p, ratings) {
 }
 
 async function rate(btn) {
-  if (!state.user) return;
+  if (!state.user || needAccount('rate')) return;
   const pubId = btn.dataset.pub, key = btn.dataset.rate, val = Number(btn.dataset.val);
   const cat = RATINGS.find(c => c.key === key);
   const group = btn.parentElement;
@@ -181,7 +181,7 @@ function watchRatings(pubId, slot, onChange) {
    ========================================================= */
 const state = {
   user: null, profile: null, profiles: {}, pubs: null, food: [],
-  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false }, friends: [], chats: [],
+  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, sort: 'near' }, friends: [], chats: [],
   mapMode: 'names', openId: null, hoverId: null, unsubFood: null, editing: null,
   placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
@@ -196,7 +196,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const safeColor = c => (COLORS.includes(c) ? c : '#17161B');
 const initial = name => (name || '?').trim().charAt(0).toUpperCase() || '?';
 const profileOf = uid => state.profiles[uid] || {};
-const nameOf = uid => profileOf(uid).name || 'někdo';
+const isGuest = () => !!state.user?.guest;
+const nameOf = uid => profileOf(uid).name || (isGuest() ? 'člen party' : 'někdo');
 const plural = (n, one, few, many) => (n === 1 ? one : n >= 2 && n <= 4 ? few : many);
 const fmtSize = s => String(s).replace('.', ',') + ' l';
 const fmtDate = ts => (ts ? new Date(ts).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
@@ -356,8 +357,11 @@ async function boot() {
   if (isDemo) $('#loginBtn span').textContent = 'Vyzkoušet ukázku';
 
   store.onUser(async user => {
+    // Změna účtu za běhu (host → přihlášení, odhlášení): čistý start.
+    if (state.started && state.user?.uid !== user?.uid) { location.reload(); return; }
     state.user = user;
     if (!user) { show('login'); return; }
+    if (user.guest) { state.profile = null; enterApp(); return; }
     try {
       state.profile = await store.getProfile(user.uid);
     } catch (err) {
@@ -381,6 +385,19 @@ function enterApp() {
   if (state.started) return;
   state.started = true;
   renderList();
+  document.body.classList.toggle('is-guest', isGuest());
+  store.onPubs(list => {
+    const first = state.pubs === null;
+    state.pubs = list;
+    render();
+    if (first) fitToPubs();
+    if (state.openId) renderDetail();
+    if (state.pendingDeepLink && list.some(p => p.id === state.pendingDeepLink)) {
+      openDetail(state.pendingDeepLink, { push: false });
+      state.pendingDeepLink = null;
+    }
+  }, fail);
+  if (isGuest()) { renderChips(); return; }
   store.onProfiles(p => { state.profiles = p; render(); if (state.openId) renderDetail(); }, fail);
   store.onFriends(state.user.uid, list => {
     state.friends = list;
@@ -409,17 +426,6 @@ function enterApp() {
     if (state.page === 'chat') renderMessages();
   });
   touchLastSeen();
-  store.onPubs(list => {
-    const first = state.pubs === null;
-    state.pubs = list;
-    render();
-    if (first) fitToPubs();
-    if (state.openId) renderDetail();
-    if (state.pendingDeepLink && list.some(p => p.id === state.pendingDeepLink)) {
-      openDetail(state.pendingDeepLink, { push: false });
-      state.pendingDeepLink = null;
-    }
-  }, fail);
 }
 
 /* =========================================================
@@ -749,7 +755,41 @@ function visiblePubs() {
     .filter(p => !query
       || fuzzyMatch(query, p.name)
       || (p.taps || []).some(t => fuzzyMatch(query, t.beer)))
-    .sort((a, b) => a._d - b._d);
+    .sort(SORTS[state.filters.sort]?.fn || SORTS.near.fn);
+}
+const SORTS = {
+  near: { label: 'Nejblíž', fn: (a, b) => a._d - b._d },
+  cheap: { label: 'Nejlevnější', fn: (a, b) => (cheapest(a) ?? 1e9) - (cheapest(b) ?? 1e9) || a._d - b._d },
+  new: { label: 'Nejnovější', fn: (a, b) => (b.createdAt || 0) - (a.createdAt || 0) },
+  name: { label: 'Abecedně', fn: (a, b) => a.name.localeCompare(b.name, 'cs') },
+};
+function activeFilters() {
+  const f = state.filters;
+  return (f.level ? 1 : 0) + (f.type ? 1 : 0) + f.tags.size + (f.friends ? 1 : 0);
+}
+function renderFilterPanel() {
+  const f = state.filters;
+  const chip = (attr, val, on, label) => `<button class="chip chip--flat" ${attr}="${esc(val)}" aria-pressed="${on}">${label}</button>`;
+  $('#fpBody').innerHTML = `
+    <section><span class="label">Řazení</span><div class="fp__chips">${Object.entries(SORTS).map(([k, s]) => chip('data-fsort', k, f.sort === k, esc(s.label))).join('')}</div></section>
+    <section><span class="label">Cena půllitru</span><div class="fp__chips">${LEVELS.map(l => chip('data-flevel', l.n, f.level === l.n, `<span class="pdot" style="--p:${l.color}"></span>${esc(l.label)}`)).join('')}</div></section>
+    <section><span class="label">Typ podniku</span><div class="fp__chips">${TYPES.map(t => chip('data-ftype', t, f.type === t, esc(t))).join('')}</div></section>
+    <section><span class="label">Vlastnosti</span><div class="fp__chips">${TAGS.map(t => chip('data-ftag', t, f.tags.has(t), esc(t))).join('')}</div></section>
+    ${isGuest() ? '' : `<section><label class="fp__switch"><span><b>👥 Jen od přátel</b><small class="muted">Hospody, které přidali tví přátelé (a ty)</small></span><input type="checkbox" id="fpFriends"${f.friends ? ' checked' : ''}><i></i></label></section>`}`;
+  const n = visiblePubs().length;
+  $('#fpShow').textContent = `Zobrazit ${n} ${plural(n, 'hospodu', 'hospody', 'hospod')}`;
+  $('#fpReset').disabled = !activeFilters() && f.sort === 'near';
+}
+function filtersChanged() {
+  renderChips();
+  renderList.done = false;
+  if (state.openId) closeDetail();
+  render();
+  const n = activeFilters();
+  $('#filterCount').hidden = !n;
+  $('#filterCount').textContent = n;
+  $('#filterBtn').classList.toggle('on', n > 0 || state.filters.sort !== 'near');
+  if ($('#filters').classList.contains('open')) renderFilterPanel();
 }
 
 function render() {
@@ -770,7 +810,7 @@ function renderList(list) {
   list ||= visiblePubs();
   const n = list.length;
   const filtered = state.filters.q || state.filters.level || state.filters.type || state.filters.tags.size || state.filters.friends;
-  $('#listTitle').textContent = filtered ? 'Výsledky' : state.pos ? 'Nejblíž k tobě' : 'Hospody na mapě';
+  $('#listTitle').textContent = filtered ? 'Výsledky' : state.filters.sort !== 'near' ? SORTS[state.filters.sort].label : state.pos ? 'Nejblíž k tobě' : 'Hospody na mapě';
   $('#count').textContent = state.pubs.length ? `${n} ${plural(n, 'hospoda', 'hospody', 'hospod')}` : '';
 
   if (!state.pubs.length) {
@@ -841,12 +881,13 @@ function renderChips() {
   const types = TYPES.map(t => `<button class="chip" data-type="${esc(t)}" aria-pressed="${f.type === t}">${esc(t)}</button>`).join('');
   const tags = FILTER_TAGS.map(t => `<button class="chip" data-tag="${esc(t)}" aria-pressed="${f.tags.has(t)}">${esc(t)}</button>`).join('');
   const friends = `<button class="chip" data-friends aria-pressed="${f.friends}">👥 Od přátel</button>`;
-  $('#chips').innerHTML = levels + types + tags + friends;
+  $('#chips').innerHTML = levels + types + tags + (isGuest() ? '' : friends);
   updateChipNav();
 }
 
 function renderAvatar() {
   const b = $('#meBtn');
+  if (isGuest()) { b.textContent = '?'; b.setAttribute('aria-label', 'Host: přihlásit se'); return; }
   const p = myProfile();
   b.style.setProperty('--c', safeColor(p.color));
   const photo = safePhoto(p.photo);
@@ -1199,9 +1240,9 @@ function renderDetail() {
       </details>
     </section>
 
-    <button class="cameo${author.founder ? ' cameo--founder' : ''}" data-profile="${esc(p.addedBy)}" aria-label="Profil: ${esc(author.name || 'někdo')}">
+    <button class="cameo${author.founder ? ' cameo--founder' : ''}" data-profile="${esc(p.addedBy)}" aria-label="Profil: ${esc(author.name || nameOf(p.addedBy))}">
       ${avatarHtml(p.addedBy, '', author)}
-      <div class="cameo__text">Na mapu ji přidal(a) <strong>${esc(author.name || 'někdo')}</strong>${author.founder ? ' <em>· zakladatel mapy</em>' : ''}<br>${fmtDate(p.createdAt)}</div>
+      <div class="cameo__text">Na mapu ji přidal(a) <strong>${esc(author.name || nameOf(p.addedBy))}</strong>${author.founder ? ' <em>· zakladatel mapy</em>' : ''}<br>${fmtDate(p.createdAt)}</div>
       <span class="cameo__go" aria-hidden="true">›</span>
     </button>
     ${canManage ? `<div class="d-foot"><button class="linkbtn" data-act="move">Upravit polohu</button><button class="linkbtn danger" data-act="delete">Smazat hospodu</button></div>` : ''}
@@ -1568,8 +1609,8 @@ function closeProfileMenu() {
   setTimeout(() => { menu.hidden = true; menu.classList.remove('closing'); }, 160);
 }
 
-async function saveProfile(name, color, isNew) {
-  const data = { name: name.trim(), color: safeColor(color) };
+async function saveProfile(name, color, isNew, extra = {}) {
+  const data = { name: name.trim(), color: safeColor(color), ...extra };
   if (!data.name) return false;
   if (isNew) data.createdAt = Date.now();
   await store.saveProfile(state.user.uid, data);
@@ -1585,11 +1626,16 @@ function openOnboarding(user) {
   const taken = Object.values(state.profiles).map(x => x.color);
   f.dataset.color = COLORS.find(c => !taken.includes(c) && c !== '#A0522D') || COLORS[0];
   f.querySelector('[name="name"]').value = (user.name || '').split(' ')[0];
+  $('#obPhotoRow').hidden = !safePhoto(user.photo);
   paintSwatches($('#obSwatches'), f.dataset.color, c => { f.dataset.color = c; });
   f.onsubmit = async e => {
     e.preventDefault();
     try {
-      if (await saveProfile(f.querySelector('[name="name"]').value, f.dataset.color, true)) enterApp();
+      const extra = {};
+      const bio = f.bio.value.trim().slice(0, 160);
+      if (bio) extra.bio = bio;
+      if (safePhoto(user.photo) && f.usePhoto.checked) extra.photo = safePhoto(user.photo);
+      if (await saveProfile(f.querySelector('[name="name"]').value, f.dataset.color, true, extra)) enterApp();
     } catch (err) { fail(err); }
   };
 }
@@ -1884,6 +1930,27 @@ function friendsSectionHtml() {
     ${out.length ? out.map(f => row(f.to, 'čeká na potvrzení')).join('') : ''}
     ${others.length ? `<details class="adder"><summary>Přidat přátele <span class="muted">(${others.length})</span></summary>${others.map(u => row(u, rankFor(statsFor(u).points).name)).join('')}</details>` : ''}
   </section>`;
+}
+
+/* =========================================================
+   Host: všechno jde vidět, ale ne měnit
+   ========================================================= */
+const GUEST_WHY = {
+  add: 'Přidávat hospody můžou jen členové party.',
+  rate: 'Hodnotit trubky, obsluhu a další můžou jen přihlášení.',
+  edit: 'Ceny a nabídku upravují jen přihlášení.',
+  food: 'Jídla zapisují jen přihlášení.',
+  photo: 'Fotky nahrávají jen přihlášení.',
+  people: 'Kdo co přidal, přátele a zprávy uvidíš po přihlášení.',
+  me: 'Profil, hodnosti a odznaky má jen člen party.',
+};
+function needAccount(why) {
+  if (!isGuest()) return false;
+  closeProfileMenu();
+  $('#ggText').textContent = (GUEST_WHY[why] || 'Tohle umí jen přihlášení.') + ' Přihlášení přes Google zabere pár vteřin.';
+  openModal('guestGate');
+  haptic(8);
+  return true;
 }
 
 /* =========================================================
@@ -2391,7 +2458,12 @@ function bindUi() {
     $('#installBtn').hidden = true;
   };
   $('#checker').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal('checker'); });
-  $('#meBtn').onclick = e => { e.stopPropagation(); $('#profileMenu').hidden ? openProfileMenu() : closeProfileMenu(); };
+  $('#meBtn').onclick = e => { e.stopPropagation(); if (needAccount('me')) return; $('#profileMenu').hidden ? openProfileMenu() : closeProfileMenu(); };
+  $('#guestBtn').onclick = () => store?.signInGuest().catch(fail);
+  $('#guestBar').onclick = () => needAccount();
+  $('#ggLogin').onclick = () => { closeModal('guestGate'); store.signIn().catch(fail); };
+  $('#ggLeave').onclick = () => { closeModal('guestGate'); store.signOut().catch(fail); };
+  $('#guestGate').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal('guestGate'); });
   $('#profileBtn').onclick = () => openProfilePage(state.user.uid);
   $('#adminBtn').onclick = () => openAdmin();
   $('#activityBtn').onclick = () => openActivity();
@@ -2418,6 +2490,26 @@ function bindUi() {
   });
   $('#qClear').onclick = () => { q.value = ''; state.filters.q = ''; $('#qClear').hidden = true; render(); q.focus(); };
 
+  $('#filterBtn').onclick = () => { renderFilterPanel(); openModal('filters'); };
+  $('#filters').addEventListener('click', e => {
+    const t = e.target, f = state.filters;
+    if (t.closest('[data-close]')) { closeModal('filters'); return; }
+    const b = t.closest('[data-fsort],[data-flevel],[data-ftype],[data-ftag]');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.fsort) f.sort = d.fsort;
+    if (d.flevel) { const n = Number(d.flevel); f.level = f.level === n ? null : n; }
+    if (d.ftype) f.type = f.type === d.ftype ? null : d.ftype;
+    if (d.ftag) f.tags.has(d.ftag) ? f.tags.delete(d.ftag) : f.tags.add(d.ftag);
+    haptic(6);
+    filtersChanged();
+  });
+  $('#filters').addEventListener('change', e => { if (e.target.id === 'fpFriends') { state.filters.friends = e.target.checked; filtersChanged(); } });
+  $('#fpReset').onclick = () => {
+    Object.assign(state.filters, { level: null, type: null, friends: false, sort: 'near' });
+    state.filters.tags.clear();
+    filtersChanged();
+  };
   $('#chips').onclick = e => {
     const b = e.target.closest('.chip');
     if (!b) return;
@@ -2429,10 +2521,7 @@ function bindUi() {
       f.friends = !f.friends;
       if (f.friends && !friendIds().size) toast('Zatím nemáš žádné přátele. Přidáš je v profilu.');
     }
-    renderChips();
-    renderList.done = false;
-    if (state.openId) closeDetail();
-    render();
+    filtersChanged();
   };
 
   const list = $('#list');
@@ -2464,7 +2553,7 @@ function bindUi() {
   };
   $('#locBtn').onclick = () => locate(true);
 
-  $('#addBtn').onclick = () => startPlacing('add');
+  $('#addBtn').onclick = () => { if (!needAccount('add')) startPlacing('add'); };
   $('#placeCancel').onclick = stopPlacing;
   $('#placeOk').onclick = () => { haptic(10); confirmPlacing(); };
   $('#editForm').onsubmit = saveEditor;
@@ -2473,13 +2562,14 @@ function bindUi() {
     const ph = e.target.closest('[data-photo-open]');
     if (ph) { openLightbox(e.target.closest('.insp') ? state.inspectId : state.openId, ph.dataset.photoOpen); return; }
     const prof = e.target.closest('[data-profile]');
-    if (prof) { openProfilePage(prof.dataset.profile); return; }
+    if (prof) { if (!needAccount('people')) openProfilePage(prof.dataset.profile); return; }
     const rb = e.target.closest('[data-rate]');
     if (rb) { rate(rb); return; }
     const v = e.target.closest('[data-verdict]');
     if (v) { v.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === v)); return; }
     const a = e.target.closest('[data-act]');
     if (!a) return;
+    if (isGuest() && ['verify', 'edit', 'move', 'delete', 'send'].includes(a.dataset.act)) { needAccount(a.dataset.act === 'send' ? 'people' : 'edit'); return; }
     const inPreview = !!e.target.closest('.insp');
     const p = pubById(inPreview ? state.inspectId : state.openId);
     if (!p) return;
@@ -2525,7 +2615,15 @@ function bindUi() {
     }
   };
   $('#detail').addEventListener('click', onDetailClick);
-  for (const el of [$('#detail'), $('#inspectorBody')]) el.addEventListener('change', e => { if (e.target.matches('[data-photo-add]')) addPubPhoto(e.target); });
+  for (const el of [$('#detail'), $('#inspectorBody')]) {
+    el.addEventListener('change', e => { if (e.target.matches('[data-photo-add]')) addPubPhoto(e.target); });
+    el.addEventListener('click', e => {
+      if (!isGuest()) return;
+      const t = e.target;
+      const why = t.closest('[data-photo-add], .gallery__add') ? 'photo' : t.closest('details.adder summary') ? 'food' : null;
+      if (why) { e.preventDefault(); e.stopPropagation(); needAccount(why); }
+    }, true);
+  }
   $('#inspectorBody').addEventListener('click', onDetailClick);
 
   const onFoodSubmit = async e => {
