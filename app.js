@@ -233,7 +233,8 @@ function shownPrice(p) {
 function priceHtml(p) {
   const n = priceLevel(p);
   if (!n) return '';
-  return `<span class="price" style="--p:${levelColor(n)}" title="Nejlevnější půllitr">${shownPrice(p)}</span>`;
+  const unverified = (p.taps || []).length && p.taps.every(t => t.web);
+  return `<span class="price${unverified ? ' price--web' : ''}" style="--p:${levelColor(n)}" title="${unverified ? 'Neověřená cena z internetu' : 'Nejlevnější půllitr'}">${shownPrice(p)}${unverified ? '?' : ''}</span>`;
 }
 
 function distance(a, b) {
@@ -1332,7 +1333,10 @@ function verdictHtml(p) {
 function tapHtml(t) {
   const old = t.at && Date.now() - t.at > STALE_DAYS * 86400000
     ? `<span class="tap__old" title="Cena z roku ${new Date(t.at).getFullYear()}, stojí za ověření">${new Date(t.at).getFullYear()}</span>` : '';
-  return `<div class="tap"><span class="tap__beer">${esc(t.beer)}${old}</span><span class="tap__size">${fmtSize(t.size)}</span><span class="tap__price">${Math.round(t.price)} Kč</span></div>`;
+  // Cena z internetu: označená „neověřeno“, dokud ji někdo z party nepotvrdí svým jménem.
+  const src = typeof t.src === 'string' && /^https:\/\//.test(t.src) ? t.src : '';
+  const web = t.web ? `<span class="tap__web" title="Cena dohledaná na internetu, nikdo z party ji zatím nepotvrdil">neověřeno${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">zdroj</a>` : ''}</span>` : '';
+  return `<div class="tap${t.web ? ' tap--web' : ''}"><span class="tap__beer">${esc(t.beer)}${old}${web}</span><span class="tap__size">${fmtSize(t.size)}</span><span class="tap__price">${Math.round(t.price)} Kč</span></div>`;
 }
 
 function foodHtml(f, i) {

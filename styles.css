@@ -1060,3 +1060,9 @@ body.map-ready #map { opacity: 1; transform: none; }
 .place-alt { display: grid; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); }
 .place-alt .linkbtn { justify-self: start; font-size: 13.5px; }
 .pin-info__dot--warn { background: #D9534F !important; }
+
+/* Neověřené ceny z internetu */
+.tap__web { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: #B87414; font-size: 11px; font-weight: 700; vertical-align: 1px; }
+.tap__web a { color: inherit; }
+.tap--web .tap__price { opacity: .75; }
+.price--web { opacity: .8; }
