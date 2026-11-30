@@ -32,7 +32,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Zaplout">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icon-small.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -42,10 +42,10 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link rel="preload" href="https://tiles.openfreemap.org/styles/liberty" as="fetch" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=27">
+  <link rel="stylesheet" href="styles.css?v=28">
 </head>
 <body data-screen="loading">
-  <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="90"></div>
+  <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="79"></div>
 
   <div id="map" aria-label="Mapa hospod"></div>
   <div class="crosshair" aria-hidden="true"><span></span></div>
@@ -54,7 +54,7 @@
   <header class="top">
     <div class="searchbar">
       <span class="brand" aria-hidden="true">
-        <img src="icon.svg" alt="" width="28" height="28">
+        <img src="icon-small.svg" alt="" width="28" height="28">
       </span>
       <input id="q" type="search" placeholder="Hledej hospodu nebo pivo" autocomplete="off" enterkeyhint="search" aria-label="Hledat hospodu nebo pivo">
       <button class="iconbtn clear" id="qClear" aria-label="Vymazat hledání" hidden>
@@ -99,6 +99,9 @@
     <!-- Mobil: vstup do Party -->
     <button class="ctl dock-fab" id="dockFab" aria-label="Parta" hidden></button>
   </div>
+
+  <!-- Akce party nahoře uprostřed mapy -->
+  <section class="evbar" id="evbar" aria-label="Akce party" hidden></section>
 
   <!-- Počítač: Parta – lidé online, zprávy, aktivita -->
   <nav class="dock" id="dock" aria-label="Parta" hidden>
@@ -169,7 +172,7 @@
   <!-- Úvodní stránka: přihlášení / host -->
   <div class="gate landing" id="login">
     <div class="landing__inner">
-      <header class="landing__brand"><img src="logo-tag.svg" alt="Zaplout" width="380" height="150"></header>
+      <header class="landing__brand"><img src="logo-tag.svg" alt="Zaplout" width="380" height="132"></header>
       <h1 class="landing__title">Nejbližší použitelná hospoda, kam zaplout.<br><em>Od chábrů, chábrům.</em></h1>
       <p class="lead">Kde to nalezneš, co čepují a <strong>HLAVNĚ za kolik</strong>. Každou hospodu prověřil někdo z našich profesionálních píčů. Žádná klasická recenze od joudů, co si daj jedno pivínko a myslej si, jaký jsou pivaři.</p>
 
@@ -209,7 +212,7 @@
 
   <div class="gate" id="onboard">
     <form class="gate__card" id="onboardForm">
-      <img src="logo-tag.svg" alt="Zaplout" width="170" height="67" style="margin-left:-6px">
+      <img src="logo-tag.svg" alt="Zaplout" width="170" height="59" style="margin-left:-6px">
       <h1 class="display display--sm">Ahoj! Jak ti říkají?</h1>
       <p class="lead">Přezdívka a barva se ukážou u hospod, které přidáš.</p>
       <label class="field"><span class="label">Přezdívka</span><input class="input" name="name" maxlength="24" required autocomplete="nickname"></label>
@@ -336,6 +339,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=31"></script>
+  <script type="module" src="app.js?v=32"></script>
 </body>
 </html>

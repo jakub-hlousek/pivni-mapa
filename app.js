@@ -2493,19 +2493,48 @@ function renderDock() {
   $('#dockPeople').innerHTML = `${faces.length
     ? faces.map((u, i) => `<span class="dock__face" style="z-index:${5 - i}">${avatarHtml(u, 'avatar--sm')}<i class="online-dot"></i></span>`).join('')
     : '<span class="dock__icon">👥</span>'}
-    <span class="dock__count">${onlineCount() ? `${onlineCount()} online` : 'Parta'}</span>${reqs ? `<b class="dock__badge">${reqs}</b>` : ''}`;
-  $('#dockChats').innerHTML = `<span class="dock__icon">💬</span>${unread ? `<b class="dock__badge">${unread}</b>` : ''}`;
+    <span class="dock__label">Přátelé</span><span class="dock__count">${onlineCount() ? `${onlineCount()} online` : 'nikdo online'}</span>${reqs ? `<b class="dock__badge">${reqs}</b>` : ''}`;
+  $('#dockChats').innerHTML = `<span class="dock__icon">💬</span><span class="dock__label">Zprávy</span>${unread ? `<b class="dock__badge">${unread}</b>` : ''}`;
   const inv = pendingInvites().length, soon = upcomingEvents().filter(e => e.at - Date.now() < 24 * 3600000).length;
-  $('#dockEvents').innerHTML = `<span class="dock__icon">📅</span>${inv ? `<b class="dock__badge">${inv}</b>` : soon ? `<b class="dock__badge dock__badge--soft">${soon}</b>` : ''}`;
+  $('#dockEvents').innerHTML = `<span class="dock__icon">📅</span><span class="dock__label">Akce</span>${inv ? `<b class="dock__badge">${inv}</b>` : soon ? `<b class="dock__badge dock__badge--soft">${soon}</b>` : ''}`;
+  $('#dockAct').innerHTML = `<span class="dock__icon">⚡</span><span class="dock__label">Aktivita</span>`;
+  renderEvbar();
   const news = unread + reqs + inv;
   $('#dockFab').innerHTML = `<span class="dock__icon">👥</span>${news ? `<b class="dock__badge">${news}</b>` : online.length ? `<i class="online-dot"></i>` : ''}`;
   $('#dockFab').setAttribute('aria-label', `Parta${news ? ` (${news} novinek)` : ''}`);
   if (state.page === 'social') renderSocial(true);
 }
+/* Akce nahoře uprostřed mapy – hlavní „co se dneska děje“. */
+function renderEvbar() {
+  const bar = $('#evbar');
+  if (!bar) return;
+  if (!state.user || isGuest()) { bar.hidden = true; return; }
+  bar.hidden = false;
+  const me = state.user.uid;
+  const list = upcomingEvents().filter(e => e.at - Date.now() < 48 * 3600000);
+  const inv = pendingInvites();
+  const shown = [...inv, ...list.filter(e => !inv.includes(e))].slice(0, isDesktop() ? 2 : 1);
+  const chip = e => {
+    const T = EVENT_TYPES[e.type] || EVENT_TYPES.other;
+    const p = pubById(e.pubId);
+    const mine = e.going.includes(me);
+    const n = e.spots > 0 ? `${e.going.length}/${e.spots}` : `${e.going.length} ${plural(e.going.length, 'jde', 'jdou', 'jde')}`;
+    return `<button class="evbar__ev${inv.includes(e) ? ' is-invite' : ''}${mine ? ' is-mine' : ''}" data-evbar-ev="${esc(e.id)}">
+      <span class="evbar__icon">${T.icon}</span>
+      <span class="evbar__txt"><b>${esc(fmtWhen(e.at))} · ${esc(p?.name || '')}</b><small>${inv.includes(e) ? 'Zve tě ' + esc(nameOf(e.by)) : esc(e.title || T.label)} · ${n}${mine ? ' · jdeš ✓' : ''}</small></span>
+    </button>`;
+  };
+  const more = list.length + inv.filter(e => !list.includes(e)).length - shown.length;
+  bar.innerHTML = `<div class="evbar__in">
+    <button class="evbar__head" data-evbar="all" title="Všechny akce party"><span>📅</span><b>Akce</b>${more > 0 ? `<small>+${more}</small>` : ''}</button>
+    ${shown.length ? shown.map(chip).join('') : `<span class="evbar__empty">Zatím nikdo nic nesvolal. Buď první 🍻</span>`}
+    <button class="evbar__new" data-evbar="new">＋ <span>Svolat partu</span></button>
+  </div>`;
+}
 function openSocial(tab) {
   if (needAccount('people')) return;
   closeProfileMenu();
-  state.socialTab = tab || state.socialTab || 'friends';
+  state.socialTab = tab || state.socialTab || 'events';
   setPage('social', () => openSocial(state.socialTab));
   // Na počítači je Parta „přišpendlená“ vpravo a mapa zůstává použitelná.
   $('#page').classList.toggle('dock-mode', isDesktop());
@@ -3251,6 +3280,17 @@ function bindUi() {
   $('#chatsBtn').onclick = () => openSocial('chats');
   $('#dockPeople').onclick = () => openSocial('friends');
   $('#dockEvents').onclick = () => openSocial('events');
+  $('#evbar').onclick = ev => {
+    const b = ev.target.closest('[data-evbar], [data-evbar-ev]');
+    if (!b) return;
+    if (b.dataset.evbar === 'new') return openEventEditor();
+    openSocial('events');
+    if (b.dataset.evbarEv) requestAnimationFrame(() => {
+      const card = $(`#socialInner [data-ev="${CSS.escape(b.dataset.evbarEv)}"]`);
+      if (card) { card.scrollIntoView({ block: 'center' }); card.classList.add('ev--flash'); }
+    });
+  };
+  addEventListener('resize', () => renderEvbar());
   const evm = $('#eventModal');
   evm.addEventListener('click', e => {
     const t = e.target, d = state.evDraft;
