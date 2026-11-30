@@ -1,0 +1,25 @@
+{
+  "_info": "Ceny dohledané na oficiálních webech podniků. Do appky se vkládají jako „neověřeno“ s odkazem na zdroj; nepřepisují ceny, které už někdo z party zadal.",
+  "pubs": [
+    {
+      "match": "spravovna",
+      "src": "https://www.spravovna.cz/napojovylistek/",
+      "checked": "2026-11-30",
+      "taps": [
+        { "beer": "Pilsner Urquell 12° (tank)", "size": 0.5, "price": 75 },
+        { "beer": "Velkopopovický Kozel", "size": 0.5, "price": 71 }
+      ]
+    },
+    {
+      "match": "churchill",
+      "src": "https://turnovskapivnice.cz/nase-podniky/churchill",
+      "checked": "2026-11-30",
+      "taps": [
+        { "beer": "Turnovská osmička 8°", "size": 0.5, "price": 54 },
+        { "beer": "Turnovská desítka 10°", "size": 0.5, "price": 60 },
+        { "beer": "Turnovský ležák 12°", "size": 0.5, "price": 68 },
+        { "beer": "Turnovský tmavý ležák 12°", "size": 0.5, "price": 68 }
+      ]
+    }
+  ]
+}

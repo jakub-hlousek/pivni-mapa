@@ -1041,9 +1041,12 @@ function cardHtml(p, i) {
   </button>`;
 }
 const NEW_DAYS = 7; // jak dlouho je hospoda „nová“
+const isFresh = p => p.createdAt && Date.now() - p.createdAt < NEW_DAYS * 86400000;
+// Po hromadném importu by byla „nová“ úplně každá hospoda – pak štítek nedává smysl a schová se.
+const bulkImported = () => { const all = state.pubs || []; return all.length > 5 && all.filter(isFresh).length / all.length > 0.4; };
 function cardBadges(p) {
   const out = [];
-  if (p.createdAt && Date.now() - p.createdAt < NEW_DAYS * 86400000) out.push(`<span class="cbadge cbadge--new">🆕 Nová · ${esc(ago(p.createdAt))}</span>`);
+  if (isFresh(p) && !bulkImported()) out.push(`<span class="cbadge cbadge--new">🆕 Nová · ${esc(ago(p.createdAt))}</span>`);
   const ev = eventsAt(p.id)[0];
   if (ev) out.push(`<span class="cbadge cbadge--ev">📅 ${esc(fmtWhen(ev.at))} · ${ev.going.length} ${plural(ev.going.length, 'jde', 'jdou', 'jde')}</span>`);
   const q = quizOf(p);
@@ -3522,6 +3525,7 @@ function renderAdmin() {
   } else {
     body = `<div class="stack">
       <button class="btn btn--ghost" data-admin="check">Zkontrolovat polohy hospod (OpenStreetMap)</button>
+      <button class="btn btn--ghost" data-admin="webprices">🌐 Doplnit ceny z webů hospod (neověřené)</button>
       <button class="btn btn--ghost" data-admin="quizfill">🧠 Doplnit Hospodský kvíz u známých hospod (${(state.pubs || []).filter(p => !quizOf(p) && KNOWN_QUIZ.some(k => k.match.test(p.name))).length})</button>
       <a class="btn btn--ghost" href="import.html">Stránka pro import hospod</a>
       <p class="fine">Přihlásit se může kdokoli s Google účtem. Nové lidi najdeš v Lidé → Ke schválení: Chábra necháš, ostatní vyhodíš. Vyhozený už nic nepřidá, neohodnotí ani nenapíše (hlídá to databáze).</p>
@@ -3591,6 +3595,28 @@ async function adminAction(btn) {
       await store.deletePub(id);
     }
     if (act === 'check') { closeModal('page'); checkPositions(); return; }
+    if (act === 'webprices') {
+      // Ceny z oficiálních webů hospod (web-prices.json). Jen doplní piva, která v hospodě chybí;
+      // co zadala parta, se nepřepisuje. Vše se značkou „neověřeno“ a odkazem na zdroj.
+      let data;
+      try { data = await (await fetch('web-prices.json?t=' + Date.now(), { cache: 'no-store' })).json(); } catch { toast('Soubor s cenami se nepodařilo načíst.'); return; }
+      const done = [];
+      for (const w of data.pubs || []) {
+        const re = new RegExp(w.match, 'i');
+        const p = (state.pubs || []).find(x => re.test(norm(x.name)) || re.test(x.name));
+        if (!p) continue;
+        const have = new Set((p.taps || []).map(t => brandOf(t.beer).toLowerCase() + '|' + t.size));
+        const at = Date.parse(w.checked) || Date.now();
+        const add = (w.taps || []).filter(t => !have.has(brandOf(t.beer).toLowerCase() + '|' + t.size))
+          .map(t => ({ beer: t.beer, size: t.size, price: t.price, at, web: true, src: w.src }));
+        if (!add.length) continue;
+        await store.updatePub(p.id, { taps: [...(p.taps || []), ...add].slice(0, 30) });
+        done.push(`${p.name} (+${add.length})`);
+      }
+      toast(done.length ? `Doplněno: ${done.join(', ')}` : 'Nic nového k doplnění.');
+      renderAdmin();
+      return;
+    }
     if (act === 'quizfill') {
       const todo = (state.pubs || []).map(p => ({ p, k: KNOWN_QUIZ.find(k => k.match.test(p.name)) })).filter(x => x.k && !quizOf(x.p));
       for (const { p, k } of todo) await store.updatePub(p.id, { quiz: k.quiz });
