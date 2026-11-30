@@ -63,11 +63,15 @@ async function createFirebaseStore() {
       s => cb(list(s).sort((a, b) => b.createdAt - a.createdAt))),
     addFood: (pubId, data) => F.addDoc(F.collection(db, 'pubs', pubId, 'food'), data),
     deleteFood: (pubId, id) => F.deleteDoc(F.doc(db, 'pubs', pubId, 'food', id)),
+
+    // Hodnocení party: jeden dokument na člověka (id = uid), dá se kdykoli změnit.
+    onRatings: (pubId, cb) => F.onSnapshot(F.collection(db, 'pubs', pubId, 'ratings'), s => cb(list(s))),
+    setRating: (pubId, uid, data) => F.setDoc(F.doc(db, 'pubs', pubId, 'ratings', uid), data, { merge: true }),
   };
 }
 
 function createDemoStore() {
-  const KEY = 'pivni-mapa-demo-v2';
+  const KEY = 'pivni-mapa-demo-v3';
   let state;
   try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
   if (!state) state = seed();
@@ -99,6 +103,9 @@ function createDemoStore() {
     onFood: (pubId, cb) => watch(() => cb([...(state.food[pubId] || [])].sort((a, b) => b.createdAt - a.createdAt))),
     async addFood(pubId, data) { (state.food[pubId] ||= []).push({ id: newId(), ...data }); save(); },
     async deleteFood(pubId, id) { state.food[pubId] = (state.food[pubId] || []).filter(f => f.id !== id); save(); },
+
+    onRatings: (pubId, cb) => watch(() => cb(Object.entries((state.ratings ||= {})[pubId] || {}).map(([id, r]) => ({ id, ...r })))),
+    async setRating(pubId, uid, data) { ((state.ratings ||= {})[pubId] ||= {})[uid] = { ...(state.ratings[pubId][uid] || {}), ...data }; save(); },
   };
 }
 
@@ -130,6 +137,14 @@ function seed() {
         taps: [tap('Pilsner Urquell 12°', 0.5, 68, 'mara', 14), tap('Birell', 0.5, 49, 'mara', 14)],
         note: '', addedBy: 'mara', createdAt: now - 90 * day, verifiedAt: now - 14 * day, verifiedBy: 'honza' },
     ],
+    ratings: {
+      p1: {
+        pepa: { pipe: 5, service: 4, foam: 4, vibe: 5, wc: 2, at: now - 9 * day },
+        mara: { pipe: 4, service: 5, foam: 5, vibe: 4, wc: 3, at: now - 20 * day },
+      },
+      p3: { honza: { pipe: 5, service: 3, foam: 4, vibe: 3, wc: 5, at: now - 20 * day } },
+      p4: { pepa: { pipe: 2, service: 2, foam: 3, vibe: 5, wc: 1, at: now - 40 * day } },
+    },
     food: {
       p1: [
         { id: 'f1', dish: 'Utopenec', price: 65, note: 'Pořádně kyselý, jak má být.', verdict: 'up', by: 'pepa', createdAt: now - 9 * day },

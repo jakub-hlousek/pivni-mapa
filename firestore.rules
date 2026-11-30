@@ -57,6 +57,13 @@ service cloud.firestore {
         && request.resource.data.taps.size() <= 30;
       allow delete: if member() && (resource.data.addedBy == request.auth.uid || admin());
 
+      // Hodnocení party: jeden dokument na člověka, měnit smí jen svoje.
+      match /ratings/{uid} {
+        allow read: if member();
+        allow write: if member() && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['pipe', 'service', 'foam', 'vibe', 'wc', 'at']);
+      }
+
       match /food/{foodId} {
         allow read: if member();
         allow create: if member()

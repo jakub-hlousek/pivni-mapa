@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=6';
+import { createStore, isDemo } from './store.js?v=7';
 
 /* =========================================================
    Nastavení
@@ -26,6 +26,138 @@ const COMMON_BEERS = [
   'Zlatopramen 11°', 'Krušovice 10°', 'Krušovice 12°', 'Kozel 11°', 'Kozel tmavý', 'Radegast 12°',
   'Bernard 11°', 'Bernard 12°', 'Starobrno 10°', 'Budvar 12°', 'Staropramen 11°', 'Hoegaarden', 'Birell',
 ];
+
+/* =========================================================
+   Hodnocení party a vtipný verdikt
+   ========================================================= */
+const RATINGS = [
+  { key: 'pipe', icon: '🧽', name: 'Trubky od pípy', labels: ['Sanitace? Nikdy neslyšeli', 'Občas to chutná po trubce', 'Ujde to', 'Čisté, pivo chutná, jak má', 'Čistší než operační sál'] },
+  { key: 'service', icon: '🙋', name: 'Obsluha', labels: ['Rychlejší je dojít si do sklepa', 'Vrchní tě vidí, ale nekouká', 'Normálka', 'Rychlá a milá', 'Další pivo nese dřív, než dopiješ'] },
+  { key: 'foam', icon: '🫧', name: 'Míra a pěna', labels: ['Půl pěny, půl zklamání', 'Trochu šidí', 'Akorát', 'Krásná čepice', 'Hladinka jak z učebnice'] },
+  { key: 'vibe', icon: '🎶', name: 'Atmosféra', labels: ['Ticho jak v knihovně', 'Nic moc', 'Pohoda', 'Je tu živo', 'Zůstaneš do zavíračky'] },
+  { key: 'wc', icon: '🚽', name: 'Záchody', labels: ['Raději vydržet do domu', 'Jen v nouzi', 'Dá se', 'Čisto', 'Lepší než doma'] },
+];
+const VERDICT = {
+  price: [
+    ['Ceny jsou zatím přísně tajné.', 'Kolik tu stojí pivo, zatím nikdo nezapsal.'],
+    ['Peněženka tu nezapláče.', 'Cena jako za starých časů.', 'Tady se ještě dá pít za lidové peníze.'],
+    ['Cena tak akorát.', 'Za pivo tu dáš normální peníze.', 'Ani lidovka, ani luxus.'],
+    ['Dražší, ale prý to stojí za to.', 'Tady se pije s rozmyslem a kartou.', 'Na výplatu jak dělané.'],
+  ],
+  best: {
+    pipe: 'Trubky čisté jak slza, pivo chutná, jak má.',
+    service: 'Obsluha je rychlejší než Pendolino.',
+    foam: 'Pěna drží jak přibitá.',
+    vibe: 'Atmosféra, kvůli které ujede poslední vlak.',
+    wc: 'Záchody tak čisté, že se tam dá i telefonovat.',
+  },
+  worst: {
+    pipe: 'Trubky by si zasloužily sanitaci.',
+    service: 'Na obsluhu se připrav jako na úřad.',
+    foam: 'Míru si radši pohlídej.',
+    vibe: 'Na rande dobré, na pařbu míň.',
+    wc: 'Na záchod radši jinde.',
+  },
+  tags: {
+    'Zahrádka': 'V létě se sedí venku.',
+    'Kuřácká': 'Domů půjdeš navoněný.',
+    'Šipky': 'Šipky jsou povinnost.',
+    'Sport v TV': 'Když hraje hokej, je plno.',
+    'Dlouho otevřeno': 'Zavírají, až když musí.',
+    'Jídlo': 'Dá se tu i pořádně najíst.',
+  },
+  none: ['Hodnocení party zatím chybí, tak šup tam.', 'Zatím to nikdo neohodnotil. Budeš první?'],
+};
+const hashStr = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+function averages(ratings = []) {
+  const out = {};
+  for (const c of RATINGS) {
+    const vals = ratings.map(r => r[c.key]).filter(v => v >= 1 && v <= 5);
+    out[c.key] = vals.length ? { avg: vals.reduce((a, b) => a + b, 0) / vals.length, n: vals.length } : null;
+  }
+  return out;
+}
+
+function verdict(p, ratings) {
+  const seed = hashStr(p.id);
+  const pick = arr => arr[seed % arr.length];
+  const avg = averages(ratings);
+  const parts = [pick(VERDICT.price[priceLevel(p)])];
+  const rated = RATINGS.filter(c => avg[c.key]);
+  if (rated.length) {
+    const best = rated.reduce((a, b) => (avg[b.key].avg > avg[a.key].avg ? b : a));
+    const worst = rated.reduce((a, b) => (avg[b.key].avg < avg[a.key].avg ? b : a));
+    if (avg[best.key].avg >= 4) parts.push(VERDICT.best[best.key]);
+    if (worst !== best && avg[worst.key].avg <= 2.4) parts.push(VERDICT.worst[worst.key]);
+  } else {
+    parts.push(pick(VERDICT.none));
+  }
+  const tag = (p.tags || []).find(t => VERDICT.tags[t]);
+  if (tag && parts.length < 3) parts.push(VERDICT.tags[tag]);
+  return parts.join(' ');
+}
+
+function badges(p, ratings) {
+  const avg = averages(ratings);
+  const c = cheapest(p);
+  const out = [];
+  if (profileOf(p.addedBy).founder) out.push('🏅 Šimonova klasika');
+  if (c != null && c <= 45) out.push('💸 Lidová cena');
+  if (avg.pipe?.avg >= 4.5) out.push('✨ Čisté trubky');
+  if (avg.service?.avg >= 4.5) out.push('⚡ Bleskový vrchní');
+  if (avg.vibe?.avg >= 4.5) out.push('🔥 Tady to žije');
+  if (avg.wc && avg.wc.avg <= 1.5) out.push('⚠️ Záchody na vlastní nebezpečí');
+  return out;
+}
+
+const MUG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h11v12a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6z" class="mug-body"/><path d="M16 9h2a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-2" class="mug-handle"/><path d="M5 6c0-1.7 1.3-3 3-3 .6-1 1.8-1.5 3-1 1.1-.6 2.6-.3 3.4.7C16 2.9 17 4.3 16 6" class="mug-foam"/></svg>';
+
+function ratingsHtml(p, ratings) {
+  const avg = averages(ratings);
+  const mine = (ratings || []).find(r => r.id === state.user?.uid) || {};
+  return `<div class="rates">${RATINGS.map(c => {
+    const a = avg[c.key];
+    const shown = mine[c.key] || (a ? Math.round(a.avg) : 0);
+    const label = shown ? c.labels[shown - 1] : 'Zatím nehodnoceno';
+    return `<div class="rate">
+      <div class="rate__head"><span class="rate__name">${c.icon} ${c.name}</span><span class="rate__avg">${a ? `${a.avg.toFixed(1).replace('.', ',')} · ${a.n}×` : ''}</span></div>
+      <div class="rate__mugs" role="radiogroup" aria-label="${c.name}">
+        ${[1, 2, 3, 4, 5].map(v => `<button class="mug${v <= shown ? ' on' : ''}${mine[c.key] === v ? ' mine' : ''}" data-rate="${c.key}" data-val="${v}" data-pub="${esc(p.id)}" role="radio" aria-checked="${mine[c.key] === v}" aria-label="${v} z 5: ${c.labels[v - 1]}" title="${c.labels[v - 1]}">${MUG}</button>`).join('')}
+      </div>
+      <div class="rate__label${mine[c.key] ? ' is-mine' : ''}">${esc(label)}${mine[c.key] ? ' <span>· tvoje</span>' : ''}</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+async function rate(btn) {
+  if (!state.user) return;
+  const pubId = btn.dataset.pub, key = btn.dataset.rate, val = Number(btn.dataset.val);
+  haptic(8);
+  const group = btn.parentElement;
+  group.querySelectorAll('.mug').forEach((m, i) => {
+    m.classList.toggle('on', i < val);
+    m.classList.toggle('mine', i === val - 1);
+  });
+  btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+  const lbl = group.nextElementSibling;
+  if (lbl) { lbl.innerHTML = `${esc(RATINGS.find(c => c.key === key).labels[val - 1])} <span>· tvoje</span>`; lbl.classList.add('is-mine'); }
+  try {
+    await store.setRating(pubId, state.user.uid, { [key]: val, at: Date.now() });
+  } catch (err) { fail(err); }
+}
+
+// Odběr hodnocení jedné hospody (sdílený pro detail i pravý panel).
+const ratingSubs = {};
+function watchRatings(pubId, slot, onChange) {
+  ratingSubs[slot]?.();
+  ratingSubs[slot] = null;
+  if (!pubId) return;
+  ratingSubs[slot] = store.onRatings(pubId, list => {
+    (state.ratings ||= {})[pubId] = list;
+    onChange();
+  });
+}
 
 /* =========================================================
    Stav
@@ -397,15 +529,68 @@ function setHover(id) {
   $$('.card.is-hover').forEach(c => c.classList.remove('is-hover'));
   state.hoverId = id;
   if (map) map.getCanvas().style.cursor = id ? 'pointer' : '';
-  peek?.remove();
-  peek = null;
-  if (!id) return;
+  if (!id) { inspectLeave(); return; }
   if (state.mapReady) map.setFeatureState({ source: 'pubs', id }, { hover: true });
   $(`.card[data-id="${CSS.escape(id)}"]`)?.classList.add('is-hover');
+  inspectEnter(id);
+}
+
+/* ---------- Pravý panel: po najetí na hospodu (počítač) ---------- */
+let inspectShowT, inspectHideT;
+function inspectEnter(id) {
+  if (!canHover() || !isDesktop() || state.openId === id || document.body.classList.contains('placing')) return;
+  clearTimeout(inspectHideT);
+  clearTimeout(inspectShowT);
+  if (state.inspectId === id) return;
+  inspectShowT = setTimeout(() => openInspector(id), state.inspectId ? 90 : 180);
+}
+function inspectLeave() {
+  clearTimeout(inspectShowT);
+  clearTimeout(inspectHideT);
+  if (state.inspectId) inspectHideT = setTimeout(() => closeInspector(), 650);
+}
+function openInspector(id) {
   const p = pubById(id);
-  if (!p || !canHover() || state.openId === id) return;
-  peek = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 16, className: 'peek', maxWidth: '280px' })
-    .setLngLat([p.lng, p.lat]).setHTML(peekHtml(p)).addTo(map);
+  if (!p) return;
+  const panel = $('#inspector');
+  const switching = !!state.inspectId;
+  state.inspectId = id;
+  watchRatings(id, 'inspect', () => { if (state.inspectId === id) renderInspector(); });
+  renderInspector(switching);
+  panel.classList.add('open');
+  document.body.classList.add('inspecting');
+}
+function closeInspector(now) {
+  clearTimeout(inspectShowT);
+  clearTimeout(inspectHideT);
+  if (!state.inspectId) return;
+  state.inspectId = null;
+  watchRatings(null, 'inspect');
+  $('#inspector').classList.remove('open');
+  document.body.classList.remove('inspecting');
+  if (now) $('#inspector').classList.add('instant');
+  setTimeout(() => $('#inspector').classList.remove('instant'), 50);
+}
+function renderInspector(swap) {
+  const p = pubById(state.inspectId);
+  if (!p) { closeInspector(); return; }
+  const d = distance(refPoint(), p);
+  const r = state.ratings?.[p.id];
+  const body = $('#inspectorBody');
+  const same = body.dataset.id === p.id;
+  body.dataset.id = p.id;
+  body.innerHTML = `<div class="insp${same ? '' : ' swap'}">
+    <div class="d-kicker">${[esc(p.type), priceHtml(p), fmtDist(d)].filter(Boolean).join('<span class="sep">·</span>')}</div>
+    <h2 class="insp__title">${esc(p.name)}</h2>
+    ${verdictHtml(p)}
+    ${(p.taps || []).length ? `<div class="taps taps--sm">${p.taps.map(tapHtml).join('')}</div>` : '<p class="fine">Ceny zatím nikdo nezapsal.</p>'}
+    <div class="section__head" style="margin-top:18px"><span class="label">Ohodnoť to</span><span class="muted">${r?.length ? r.length + '× hodnoceno' : 'buď první'}</span></div>
+    ${ratingsHtml(p, r)}
+    <div class="insp__actions">
+      <button class="btn" data-act="open">Otevřít detail</button>
+      <button class="btn btn--ghost" data-act="edit">Upravit ceny</button>
+    </div>
+  </div>`;
 }
 
 function peekHtml(p) {
@@ -743,7 +928,9 @@ function openDetail(id, { push = true } = {}) {
     state.food = [];
     state.unsubFood?.();
     state.unsubFood = store.onFood(id, f => { state.food = f; renderDetail(); });
+    watchRatings(id, 'detail', () => { if (state.openId === id) renderDetail(); });
   }
+  if (state.inspectId === id) closeInspector(true);
   const fromCard = $('#views').dataset.view === 'list' ? $(`.card[data-id="${CSS.escape(id)}"] .card__name`) : null;
   morph(fromCard, () => {
     renderDetail();
@@ -766,6 +953,7 @@ function closeDetail({ fromHistory = false } = {}) {
   if (state.mapReady) map.setFeatureState({ source: 'pubs', id: state.openId }, { active: false });
   state.unsubFood?.();
   state.unsubFood = null;
+  watchRatings(null, 'detail');
   const id = state.openId;
   state.openId = null;
   morph($('#detail .d-title'), () => setView('list'), () => $(`.card[data-id="${CSS.escape(id)}"] .card__name`));
@@ -799,6 +987,7 @@ function renderDetail() {
     <div class="d-kicker">${kicker.join('<span class="sep">·</span>')}</div>
     <h1 class="d-title">${esc(p.name)}</h1>
     ${p.tags?.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+    ${verdictHtml(p)}
 
     <div class="actions" style="grid-template-columns:repeat(4,1fr)">
       <a class="action action--primary" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">${ICON.route}Trasa</a>
@@ -813,6 +1002,11 @@ function renderDetail() {
         ? `<div class="taps">${taps.map(tapHtml).join('')}</div>`
         : `<p class="fine">Zatím nikdo nezapsal, co tu čepují. <button class="linkbtn" data-act="edit">Doplnit</button></p>`}
       <div class="verified"><span class="avatar avatar--xs" style="--c:${safeColor(profileOf(verifier).color)}">${esc(initial(nameOf(verifier)))}</span>Ověřil(a) ${esc(nameOf(verifier))} ${ago(p.verifiedAt || p.createdAt)}</div>
+    </section>
+
+    <section class="section">
+      <div class="section__head"><span class="label">Hodnocení party</span><span class="muted">Klepni na půllitr</span></div>
+      ${ratingsHtml(p, state.ratings?.[p.id])}
     </section>
 
     ${p.note ? `<p class="note">„${esc(p.note)}“</p>` : ''}
@@ -847,6 +1041,16 @@ function renderDetail() {
     for (const [k, v] of Object.entries(draft)) f.elements.namedItem(k).value = v;
     if (draftVerdict) f.querySelectorAll('[data-verdict]').forEach(b => b.setAttribute('aria-pressed', b.dataset.verdict === draftVerdict));
   }
+}
+
+function verdictHtml(p) {
+  const r = state.ratings?.[p.id];
+  const b = badges(p, r);
+  return `<div class="verdict-card">
+    <div class="verdict-card__head"><span>Verdikt party</span></div>
+    <p>${esc(verdict(p, r))}</p>
+    ${b.length ? `<div class="badges">${b.map(x => `<span class="badge">${esc(x)}</span>`).join('')}</div>` : ''}
+  </div>`;
 }
 
 function tapHtml(t) {
@@ -911,6 +1115,7 @@ function bestMatch(name, results) {
    ========================================================= */
 function startPlacing(mode, pub) {
   state.placing = { mode, id: pub?.id || null };
+  closeInspector(true);
   closeProfileMenu();
   setHover(null);
   $('#placeText').textContent = mode === 'move'
@@ -1306,14 +1511,24 @@ function bindUi() {
   const list = $('#list');
   list.onclick = e => { const c = e.target.closest('.card'); if (c) openDetail(c.dataset.id); };
   list.addEventListener('pointerover', e => {
-    if (!canHover() || !state.mapReady) return;
+    if (!canHover()) return;
     const c = e.target.closest('.card');
-    if (!c || state.hoverId === c.dataset.id) return;
-    if (state.hoverId) map.setFeatureState({ source: 'pubs', id: state.hoverId }, { hover: false });
-    state.hoverId = c.dataset.id;
-    map.setFeatureState({ source: 'pubs', id: c.dataset.id }, { hover: true });
+    if (c) setHover(c.dataset.id);
   });
   list.addEventListener('pointerleave', () => setHover(null));
+
+  const insp = $('#inspector');
+  insp.addEventListener('pointerenter', () => clearTimeout(inspectHideT));
+  insp.addEventListener('pointerleave', () => inspectLeave());
+  insp.addEventListener('click', e => {
+    const rb = e.target.closest('[data-rate]');
+    if (rb) { rate(rb); return; }
+    const a = e.target.closest('[data-act]');
+    const p = pubById(state.inspectId);
+    if (!a || !p) return;
+    if (a.dataset.act === 'open') { closeInspector(true); openDetail(p.id); }
+    if (a.dataset.act === 'edit') openEditor(p);
+  });
 
   $('#backBtn').onclick = () => closeDetail();
   addEventListener('popstate', e => {
@@ -1336,6 +1551,8 @@ function bindUi() {
   $('#editForm').onsubmit = saveEditor;
 
   $('#detail').addEventListener('click', async e => {
+    const rb = e.target.closest('[data-rate]');
+    if (rb) { rate(rb); return; }
     const v = e.target.closest('[data-verdict]');
     if (v) { v.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === v)); return; }
     const a = e.target.closest('[data-act]');
@@ -1412,6 +1629,7 @@ function bindUi() {
     const open = $$('.modal.open').pop();
     if (open) { open.id === 'confirm' ? open.querySelector('[data-close]').click() : closeModal(open.id); return; }
     if (!$('#profileMenu').hidden) { closeProfileMenu(); return; }
+    if (state.inspectId) { closeInspector(); return; }
     if (document.body.classList.contains('placing')) { stopPlacing(); return; }
     if (typing === $('#q') && $('#q').value) { $('#qClear').click(); return; }
     if (state.openId) closeDetail();
