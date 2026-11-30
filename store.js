@@ -130,6 +130,14 @@ async function createFirebaseStore() {
       bg(F.setDoc(F.doc(db, 'chats', pairId), { users, seen: { [uid]: Date.now() } }, { merge: true })),
     deleteMessage: (pairId, id) => bg(F.deleteDoc(F.doc(db, 'chats', pairId, 'messages', id))),
 
+    // Vyhození z party: bans/{uid}. Vyhozený smí už jen číst (jako host) – hlídají pravidla.
+    onBans: cb => F.onSnapshot(F.collection(db, 'bans'), s => cb(list(s)), logErr),
+    async isBanned(uid) {
+      try { return (await F.getDoc(F.doc(db, 'bans', uid))).exists(); } catch { return false; }
+    },
+    ban: (uid, data) => bg(F.setDoc(F.doc(db, 'bans', uid), data)),
+    unban: uid => bg(F.deleteDoc(F.doc(db, 'bans', uid))),
+
     // Statistiky přes všechny hospody (pro profily a správu webu).
     async getAllRatings() {
       const s = await F.getDocs(F.collectionGroup(db, 'ratings'));
@@ -143,7 +151,7 @@ async function createFirebaseStore() {
 }
 
 function createDemoStore() {
-  const KEY = 'pivni-mapa-demo-v5';
+  const KEY = 'pivni-mapa-demo-v6';
   let state;
   try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
   if (!state) state = seed();
@@ -191,6 +199,10 @@ function createDemoStore() {
     },
     async acceptFriend(id) { const f = state.friends?.find(x => x.id === id); if (f) { f.status = 'accepted'; f.at = Date.now(); save(); } },
     async removeFriend(id) { state.friends = (state.friends || []).filter(x => x.id !== id); save(); },
+    onBans: cb => watch(() => cb(Object.entries(state.bans ||= {}).map(([id, b]) => ({ id, ...b })))),
+    async isBanned(uid) { return !!state.bans?.[uid]; },
+    async ban(uid, data) { (state.bans ||= {})[uid] = data; save(); },
+    async unban(uid) { delete state.bans?.[uid]; save(); },
     onChats: (uid, cb) => watch(() => cb(Object.entries(state.chats ||= {}).filter(([, c]) => c.users.includes(uid)).map(([id, c]) => ({ id, ...c, messages: undefined })))),
     onMessages: (pairId, cb) => watch(() => cb([...(state.chats?.[pairId]?.messages || [])])),
     async sendMessage(pairId, users, msg) {
@@ -233,9 +245,10 @@ function seed() {
   return {
     profiles: {
       simon: { name: 'Šimon', color: '#A0522D', founder: true, bio: 'Položil základy téhle mapy. Ví, kde točí nejlíp.' },
-      pepa: { name: 'Pepa', color: '#C8423B', bio: 'Hokej, utopenci a dvanáctka.', lastSeen: now - 3 * 3600000 },
+      pepa: { name: 'Pepa', color: '#C8423B', role: 'chabr', bio: 'Hokej, utopenci a dvanáctka.', lastSeen: now - 3 * 3600000 },
       mara: { name: 'Mára', color: '#2F6DB5', lastSeen: now - 26 * 3600000 },
-      honza: { name: 'Honza', color: '#3C8A55', lastSeen: now - 9 * day },
+      honza: { name: 'Honza', color: '#3C8A55', lastSeen: now - 9 * day, role: 'chabr' },
+      franta: { name: 'Franta Nový', color: '#7B4FB0', createdAt: now - 3 * 3600000, lastSeen: now - 3 * 3600000, bio: 'Ahoj, kámoš mi poslal odkaz' },
     },
     friends: [
       { id: 'ja_mara', users: ['ja', 'mara'], from: 'mara', to: 'ja', status: 'pending', at: now - 2 * 3600000 },

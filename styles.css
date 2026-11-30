@@ -972,3 +972,19 @@ body.is-guest #meBtn { background: var(--surface-2); color: var(--ink-3); }
 @keyframes tag-in { from { opacity: 0; transform: rotate(-8deg) scale(.85); } }
 @media (prefers-reduced-motion: reduce) { .landing__brand img { animation: none; } }
 .brand img { display: block; border-radius: 8px; }
+
+/* Chábři a vyhazování */
+.prof__chabr { background: #2F9E6B; color: #fff; }
+.prof__banned { background: #D9534F; color: #fff; }
+.tagchip { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 99px; background: color-mix(in srgb, #2F9E6B 18%, transparent); color: #2F9E6B; font-size: 11px; font-weight: 700; vertical-align: 2px; }
+.tagchip--new { background: color-mix(in srgb, var(--accent) 22%, transparent); color: #B87414; }
+.admin-row.is-banned { opacity: .7; border-style: dashed; }
+.pending-alert {
+  display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 12px; padding: 14px 16px; border: 0; border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.pending-alert b { display: grid; place-items: center; min-width: 34px; height: 34px; border-radius: 17px; background: var(--accent); color: #1b1a1f; font-size: 16px; }
+.pending-alert span { flex: 1; font-weight: 600; font-size: 14px; }
+.pending-alert i { font-style: normal; font-weight: 700; font-size: 13px; }
+#confirm { z-index: 90; }
+#guestGate { z-index: 85; }

@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=12';
+import { createStore, isDemo } from './store.js?v=13';
 
 /* =========================================================
    Nastavení
@@ -181,7 +181,7 @@ function watchRatings(pubId, slot, onChange) {
    ========================================================= */
 const state = {
   user: null, profile: null, profiles: {}, pubs: null, food: [],
-  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, sort: 'near' }, friends: [], chats: [],
+  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, sort: 'near' }, friends: [], chats: [], bans: new Map(),
   mapMode: 'names', openId: null, hoverId: null, unsubFood: null, editing: null,
   placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
@@ -196,7 +196,10 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const safeColor = c => (COLORS.includes(c) ? c : '#17161B');
 const initial = name => (name || '?').trim().charAt(0).toUpperCase() || '?';
 const profileOf = uid => state.profiles[uid] || {};
-const isGuest = () => !!state.user?.guest;
+const isGuest = () => !!(state.user?.guest || state.user?.banned);
+const isBannedUid = uid => !!state.bans?.has(uid);
+const isChabr = uid => { const p = profileOf(uid); return p.role === 'chabr' || p.role === 'owner' || !!p.founder; };
+const isPending = uid => uid !== 'simon' && !(isAdmin() && uid === state.user?.uid) && !isChabr(uid) && !isBannedUid(uid);
 const nameOf = uid => profileOf(uid).name || (isGuest() ? 'člen party' : 'někdo');
 const plural = (n, one, few, many) => (n === 1 ? one : n >= 2 && n <= 4 ? few : many);
 const fmtSize = s => String(s).replace('.', ',') + ' l';
@@ -362,6 +365,7 @@ async function boot() {
     state.user = user;
     if (!user) { show('login'); return; }
     if (user.guest) { state.profile = null; enterApp(); return; }
+    if (await store.isBanned(user.uid)) { user.banned = true; state.profile = null; enterApp(); return; }
     try {
       state.profile = await store.getProfile(user.uid);
     } catch (err) {
@@ -386,6 +390,11 @@ function enterApp() {
   state.started = true;
   renderList();
   document.body.classList.toggle('is-guest', isGuest());
+  if (state.user.banned) {
+    $('#guestBar span').textContent = '🚫 Byl(a) jsi vyhozen(a) z party';
+    $('#guestBar small').textContent = 'Mapu si můžeš dál prohlížet jako host';
+    $('#guestBar b').textContent = 'Proč?';
+  }
   store.onPubs(list => {
     const first = state.pubs === null;
     state.pubs = list;
@@ -399,6 +408,12 @@ function enterApp() {
   }, fail);
   if (isGuest()) { renderChips(); return; }
   store.onProfiles(p => { state.profiles = p; render(); if (state.openId) renderDetail(); }, fail);
+  store.onBans(list => {
+    state.bans = new Map(list.map(b => [b.id, b]));
+    if (state.bans.has(state.user.uid)) { location.reload(); return; }
+    if (state.page === 'admin') renderAdmin();
+    if (state.page === 'profile') renderProfilePage(true);
+  });
   store.onFriends(state.user.uid, list => {
     state.friends = list;
     renderAvatar();
@@ -426,6 +441,11 @@ function enterApp() {
     if (state.page === 'chat') renderMessages();
   });
   touchLastSeen();
+  // Majitel dostane svůj odznak automaticky.
+  if (isAdmin() && !isDemo && state.profile && state.profile.role !== 'owner') {
+    state.profile.role = 'owner';
+    store.saveProfile(state.user.uid, { role: 'owner' }).catch(() => {});
+  }
 }
 
 /* =========================================================
@@ -1593,6 +1613,8 @@ function openProfileMenu() {
   $('#pmRank').innerHTML = `<span>${r.icon} ${esc(r.name)}</span><div class="progress"><i style="width:${Math.round(r.progress * 100)}%"></i></div>`;
   $('#pmAvatar').outerHTML = avatarHtml(state.user?.uid, 'avatar--lg', p).replace('<span class="avatar', '<span id="pmAvatar" class="avatar');
   $('#adminBtn').hidden = !isAdmin();
+  const pend = isAdmin() ? Object.keys(state.profiles).filter(isPending).length : 0;
+  $('#adminBtn').innerHTML = `👑 Správa webu${pend ? ` <span class="count-badge">${pend}</span>` : ''}`;
   const inc = incomingRequests().length;
   $('#profileBtn').innerHTML = inc ? `Můj profil <span class="count-badge">${inc}</span>` : 'Můj profil';
   const unread = unreadChats().length;
@@ -1660,6 +1682,7 @@ const ACHIEVEMENTS = [
   { icon: '⭐', name: 'Kritik', desc: 'Ohodnoť 5 hospod', test: s => s.rated >= 5 },
   { icon: '🍽️', name: 'Labužník', desc: 'Zapiš 3 jídla', test: s => s.foods >= 3 },
   { icon: '🏅', name: 'Zakladatel', desc: 'Položil základy mapy', test: (s, p) => !!p.founder, secret: true },
+  { icon: '🍺', name: 'Chábr', desc: 'Ověřený člen party', test: (s, p) => p.role === 'chabr' || p.role === 'owner', secret: true },
   { icon: '👑', name: 'Majitel', desc: 'Spravuje Zaplout', test: (s, p) => p.role === 'owner', secret: true },
 ];
 
@@ -1758,7 +1781,7 @@ function renderProfilePage(keepForm) {
         ${own ? `<label class="prof__cam" title="Změnit profilovou fotku" aria-label="Změnit profilovou fotku"><input type="file" accept="image/*" id="avatarInput" hidden>📷</label>` : ''}
       </div>
       <h2 class="prof__name">${esc(p.name || 'Neznámý')}</h2>
-      <div class="prof__rank">${rank.icon} ${esc(rank.name)}${p.role === 'owner' ? ' <span class="prof__owner">Majitel</span>' : ''}${p.founder ? ' <span class="prof__owner">Zakladatel</span>' : ''}</div>
+      <div class="prof__rank">${rank.icon} ${esc(rank.name)}${p.role === 'owner' ? ' <span class="prof__owner">Majitel</span>' : ''}${p.role === 'chabr' ? ' <span class="prof__owner prof__chabr">🍺 Chábr</span>' : ''}${isBannedUid(uid) ? ' <span class="prof__owner prof__banned">Vyhozen</span>' : ''}${p.founder ? ' <span class="prof__owner">Zakladatel</span>' : ''}</div>
       ${p.bio ? `<p class="prof__bio">${esc(p.bio)}</p>` : own ? '<p class="prof__bio muted">Bio zatím prázdné. Napiš o sobě pár slov níž.</p>' : ''}
       <div class="prof__level">
         <div class="progress"><i style="width:${Math.round(rank.progress * 100)}%"></i></div>
@@ -1918,7 +1941,7 @@ function friendsSectionHtml() {
   const inc = incomingRequests();
   const ids = [...friendIds()];
   const out = state.friends.filter(f => f.status === 'pending' && f.from === me);
-  const others = Object.keys(state.profiles).filter(u => u !== me && u !== 'simon' && friendRel(u) === 'none');
+  const others = Object.keys(state.profiles).filter(u => u !== me && u !== 'simon' && friendRel(u) === 'none' && !isBannedUid(u));
   const row = (uid, extra) => `<div class="friend">
       <button class="friend__who" data-profile="${esc(uid)}">${avatarHtml(uid, 'avatar--sm')}<span><b>${esc(nameOf(uid))}</b>${extra ? `<small class="muted">${extra}</small>` : ''}</span></button>
       <div class="friend__acts">${friendButtons(uid)}</div>
@@ -1947,7 +1970,13 @@ const GUEST_WHY = {
 function needAccount(why) {
   if (!isGuest()) return false;
   closeProfileMenu();
-  $('#ggText').textContent = (GUEST_WHY[why] || 'Tohle umí jen přihlášení.') + ' Přihlášení přes Google zabere pár vteřin.';
+  const banned = !!state.user?.banned;
+  $('#ggTitle').textContent = banned ? 'Tady už nezaplouváš' : 'Na tohle potřebuješ účet';
+  $('#ggText').textContent = banned
+    ? 'Správce tě z party vyhodil. Mapu si můžeš dál prohlížet, ale přidávat, hodnotit a psát už ne.'
+    : (GUEST_WHY[why] || 'Tohle umí jen přihlášení.') + ' Přihlášení přes Google zabere pár vteřin.';
+  $('#ggLogin').hidden = banned;
+  $('#ggLeave').textContent = banned ? 'Odhlásit se' : 'Zpět na úvod';
   openModal('guestGate');
   haptic(8);
   return true;
@@ -2299,6 +2328,7 @@ function renderAdmin() {
         <div class="stat"><b>${people.filter(x => x.lastSeen && Date.now() - x.lastSeen < 7 * 86400000).length}</b><span>aktivních za týden</span></div>
         <div class="stat"><b>${globalStats ? globalStats.ratings.length : '…'}</b><span>hodnocení</span></div>
       </div>
+      ${people.filter(x => isPending(x.uid)).length ? `<button class="pending-alert" data-pf="pending"><b>${people.filter(x => isPending(x.uid)).length}</b><span>${plural(people.filter(x => isPending(x.uid)).length, 'nový člověk čeká', 'noví lidé čekají', 'nových lidí čeká')} na schválení</span><i>Projít ›</i></button>` : ''}
       <button class="btn btn--ghost wide" style="margin-top:12px" data-go="activity">Celá aktivita party</button>
       <section class="section"><div class="section__head"><span class="label">Nově přidané</span></div>
         <div class="minilist">${recent.map(p => `<button class="minilist__item" data-open-pub="${esc(p.id)}"><span>${esc(p.name)}</span><span class="muted">${esc(nameOf(p.addedBy))} · ${ago(p.createdAt)}</span></button>`).join('')}</div></section>
@@ -2307,14 +2337,30 @@ function renderAdmin() {
       <section class="section"><div class="section__head"><span class="label">Žebříček party</span></div>
         <div class="minilist">${people.slice(0, 8).map((x, i) => `<button class="minilist__item" data-profile="${esc(x.uid)}"><span>${i + 1}. ${esc(x.name || '?')}</span><span class="muted">${rankFor(x.st.points).icon} ${x.st.points} b.</span></button>`).join('')}</div></section>`;
   } else if (tab === 'people') {
-    body = `<div class="minilist">${people.map(x => `<div class="admin-row">
-        <div class="admin-row__main" data-profile="${esc(x.uid)}">${avatarHtml(x.uid)}<div><b>${esc(x.name || '?')}</b><span class="muted">${rankFor(x.st.points).name} · ${x.st.pubs} ${plural(x.st.pubs, 'hospoda', 'hospody', 'hospod')}${x.createdAt ? ' · od ' + fmtDate(x.createdAt) : ''}</span>${x.uid !== 'simon' ? `<span class="muted">Naposledy aktivní: ${lastSeenText(x.lastSeen)}</span>` : ''}${x.bio ? `<span class="muted">„${esc(x.bio)}“</span>` : ''}</div></div>
+    const groups = { pending: x => isPending(x.uid), chabr: x => isChabr(x.uid) && !isBannedUid(x.uid), banned: x => isBannedUid(x.uid), all: () => true };
+    const counts = Object.fromEntries(Object.entries(groups).map(([k, f]) => [k, people.filter(f).length]));
+    const pf = state.peopleFilter || (counts.pending ? 'pending' : 'all');
+    const labels = { pending: 'Ke schválení', chabr: '🍺 Chábři', banned: 'Vyhození', all: 'Všichni' };
+    const shown = people.filter(groups[pf]).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const me = state.user.uid;
+    body = `<div class="fp__chips" style="margin-bottom:12px">${Object.keys(groups).map(k => `<button class="chip chip--flat" data-pf="${k}" aria-pressed="${pf === k}">${labels[k]} <span class="muted">${counts[k]}</span></button>`).join('')}</div>
+      ${pf === 'pending' ? '<p class="fine" style="margin:0 2px 10px">Noví lidé, co se přihlásili. Udělej z nich Chábry, nebo je vyhoď.</p>' : ''}
+      ${!shown.length ? '<p class="fine">Nikdo.</p>' : ''}
+      <div class="minilist">${shown.map(x => {
+        const protectedUser = x.uid === me || x.uid === 'simon' || x.role === 'owner';
+        const ban = state.bans.get(x.uid);
+        return `<div class="admin-row${ban ? ' is-banned' : ''}">
+        <div class="admin-row__main" data-profile="${esc(x.uid)}">${avatarHtml(x.uid)}<div><b>${esc(x.name || '?')}${isChabr(x.uid) ? ' <span class="tagchip">🍺 Chábr</span>' : isPending(x.uid) ? ' <span class="tagchip tagchip--new">nový</span>' : ''}</b><span class="muted">${rankFor(x.st.points).name} · ${x.st.pubs} ${plural(x.st.pubs, 'hospoda', 'hospody', 'hospod')}${x.createdAt ? ' · od ' + fmtDate(x.createdAt) : ''}</span>${x.uid !== 'simon' ? `<span class="muted">Naposledy aktivní: ${lastSeenText(x.lastSeen)}</span>` : ''}${ban ? `<span class="muted">Vyhozen(a) ${agoShort(ban.at)}</span>` : ''}${x.bio ? `<span class="muted">„${esc(x.bio)}“</span>` : ''}</div></div>
         <div class="admin-row__acts">
+          ${!protectedUser && !ban && !isChabr(x.uid) ? `<button class="btn" data-admin="chabr" data-uid="${esc(x.uid)}">🍺 Udělat Chábrem</button>` : ''}
+          ${!protectedUser && !ban && x.role === 'chabr' ? `<button class="btn btn--ghost" data-admin="unchabr" data-uid="${esc(x.uid)}">Odebrat Chábra</button>` : ''}
+          ${!protectedUser && !ban ? `<button class="btn btn--danger" data-admin="kick" data-uid="${esc(x.uid)}">Vyhodit</button>` : ''}
+          ${ban ? `<button class="btn" data-admin="unban" data-uid="${esc(x.uid)}">Vrátit do party</button>` : ''}
           ${x.nameChangedAt ? `<button class="btn btn--ghost" data-admin="unlock" data-uid="${esc(x.uid)}">Povolit změnu přezdívky</button>` : ''}
           ${safePhoto(x.photo) ? `<button class="btn btn--ghost" data-admin="nophoto" data-uid="${esc(x.uid)}">Odebrat fotku</button>` : ''}
           ${x.bio ? `<button class="btn btn--ghost" data-admin="nobio" data-uid="${esc(x.uid)}">Smazat bio</button>` : ''}
         </div>
-      </div>`).join('')}</div>`;
+      </div>`; }).join('')}</div>`;
   } else if (tab === 'pubs') {
     const list = pubs.filter(p => !q || norm(p.name).includes(q) || norm(nameOf(p.addedBy)).includes(q))
       .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
@@ -2328,7 +2374,7 @@ function renderAdmin() {
     body = `<div class="stack">
       <button class="btn btn--ghost" data-admin="check">Zkontrolovat polohy hospod (OpenStreetMap)</button>
       <a class="btn btn--ghost" href="import.html">Stránka pro import hospod</a>
-      <p class="fine">Mapu teď vidí každý přihlášený Google účet. Uzavřít ji jen pro partu jde seznamem e-mailů v pravidlech databáze.</p>
+      <p class="fine">Přihlásit se může kdokoli s Google účtem. Nové lidi najdeš v Lidé → Ke schválení: Chábra necháš, ostatní vyhodíš. Vyhozený už nic nepřidá, neohodnotí ani nenapíše (hlídá to databáze).</p>
     </div>`;
   }
   $('#pageBody').innerHTML = `<div class="admin">
@@ -2346,6 +2392,20 @@ function renderAdmin() {
 async function adminAction(btn) {
   const act = btn.dataset.admin, uid = btn.dataset.uid, id = btn.dataset.id;
   try {
+    if (act === 'chabr') { await store.saveProfile(uid, { role: 'chabr' }); toast(`${nameOf(uid)} je Chábr. 🍺`); haptic([10, 40, 10]); return; }
+    if (act === 'unchabr') await store.saveProfile(uid, { role: '' });
+    if (act === 'kick') {
+      const name = nameOf(uid);
+      if (!(await confirmDialog(`${name}: vyhodit z party? Mapu pak uvidí jen jako host.`, 'Vyhodit'))) return;
+      await store.ban(uid, { at: Date.now(), by: state.user.uid, name });
+      const theirs = (state.pubs || []).filter(p => p.addedBy === uid);
+      if (theirs.length && await confirmDialog(`Smazat i hospody, které přidal(a) ${name}? (${theirs.length})`, 'Smazat')) {
+        await Promise.all(theirs.map(p => store.deletePub(p.id)));
+      }
+      toast(`${name} vyhozen(a).`);
+      return;
+    }
+    if (act === 'unban') { await store.unban(uid); toast(`${nameOf(uid)} je zpátky.`); return; }
     if (act === 'unlock') await store.saveProfile(uid, { nameChangedAt: 0 });
     if (act === 'nophoto') await store.saveProfile(uid, { photo: '' });
     if (act === 'nobio') await store.saveProfile(uid, { bio: '' });
@@ -2409,6 +2469,8 @@ function bindPages() {
     if (qr) { sendChat(qr.dataset.quick); return; }
     const fb = t.closest('[data-friend]');
     if (fb) { friendAction(fb); return; }
+    const pfb = t.closest('[data-pf]');
+    if (pfb) { state.peopleFilter = pfb.dataset.pf; state.adminTab = 'people'; renderAdmin(); return; }
     const at = t.closest('[data-acttab]');
     if (at) { state.actTab = at.dataset.acttab; renderActivity(); return; }
     const tab = t.closest('[data-tab]');

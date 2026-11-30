@@ -11,9 +11,10 @@ service cloud.firestore {
     //   return request.auth != null
     //     && request.auth.token.email in ['ja@gmail.com', 'pepa@gmail.com'];
     // }
-    // Člen party = přihlášený přes Google. Host (anonymní účet) smí jen číst mapu.
+    // Člen party = přihlášený přes Google a nevyhozený. Host (anonymní účet) a vyhozený smí jen číst mapu.
     function member() {
-      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && !exists(/databases/$(database)/documents/bans/$(request.auth.uid));
     }
     function signedIn() {
       return request.auth != null;
@@ -62,6 +63,15 @@ service cloud.firestore {
             && nowish(d.get('nameChangedAt', null)));
     }
 
+    // Vyhození z party: zapisuje jen správce (sebe vyhodit nemůže). Číst smí přihlášení (aby appka věděla, koho skrýt).
+    match /bans/{uid} {
+      allow read: if request.auth != null;
+      allow create, update: if admin() && uid != request.auth.uid
+        && request.resource.data.keys().hasOnly(['at', 'by', 'name'])
+        && okTime(request.resource.data, 'at') && okOptText(request.resource.data, 'name', 24);
+      allow delete: if admin();
+    }
+
     match /profiles/{uid} {
       allow read: if member();
       // Svůj profil upravuje každý sám, správce smí do všech (reset přezdívky, smazání fotky).
@@ -78,6 +88,7 @@ service cloud.firestore {
         && okTime(request.resource.data, 'lastSeen')
         && (admin() || request.resource.data.get('founder', null) == (resource == null ? null : resource.data.get('founder', null)))
         && (admin() || request.resource.data.get('role', null) == (resource == null ? null : resource.data.get('role', null)))
+        && request.resource.data.get('role', '') in ['', 'owner', 'chabr']
         && (resource == null || nameRuleOk(request.resource.data));
       allow delete: if admin();
     }
