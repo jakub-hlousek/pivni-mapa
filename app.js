@@ -322,7 +322,7 @@ function peekHtml(p) {
 }
 
 function mapPadding() {
-  if (isDesktop()) return { left: 410 + 48, top: 40, right: 80, bottom: 40 };
+  if (isDesktop()) return { left: 410 + 56, top: 80, right: 90, bottom: 110 };
   const vis = parseFloat(document.body.style.getPropertyValue('--sheet-vis')) || innerHeight * 0.5;
   return { top: 140, bottom: Math.min(vis, innerHeight * 0.6) + 10, left: 20, right: 20 };
 }
