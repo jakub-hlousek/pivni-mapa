@@ -885,6 +885,7 @@ function visiblePubs() {
     .filter(p => !type || p.type === type)
     .filter(p => !state.filters.friends || p.addedBy === state.user?.uid || friendIds().has(p.addedBy))
     .filter(p => !state.filters.quiz || quizOf(p))
+    .filter(p => !state.filters.noprice || !(p.taps || []).length || p.taps.every(t => t.web))
     .filter(p => !state.filters.beers.size || (p.taps || []).some(t => state.filters.beers.has(brandOf(t.beer))))
     .filter(p => [...tags].every(t => (p.tags || []).includes(t)))
     .filter(p => !query
@@ -901,7 +902,7 @@ const SORTS = {
 };
 function activeFilters() {
   const f = state.filters;
-  return (f.level ? 1 : 0) + (f.type ? 1 : 0) + f.tags.size + (f.friends ? 1 : 0) + (f.quiz ? 1 : 0) + (f.beers.size ? 1 : 0);
+  return (f.level ? 1 : 0) + (f.type ? 1 : 0) + f.tags.size + (f.friends ? 1 : 0) + (f.quiz ? 1 : 0) + (f.beers.size ? 1 : 0) + (f.noprice ? 1 : 0);
 }
 /* ---------- Piva: značky a oblíbená piva v profilu ---------- */
 // „Pilsner Urquell 12° nefiltr“ → „Pilsner Urquell“: filtruje se podle pivovaru/značky, ne podle stupňovitosti.
@@ -976,6 +977,7 @@ function renderFilterPanel() {
       <div class="fp__chips">${beerChipsHtml(f.beers, 'data-fbeer')}</div>
       ${isGuest() ? '' : `<button type="button" class="linkbtn" data-fmybeers style="margin-top:8px">${myBeers().length ? 'Upravit moje piva' : '⭐ Nastavit moje oblíbená piva'}</button>`}</section>
     <section><span class="label">Vlastnosti</span><div class="fp__chips">${TAGS.map(t => chip('data-ftag', t, f.tags.has(t), esc(t))).join('')}</div></section>
+    <section><label class="fp__switch"><span><b>💰 Chybí ověřená cena</b><small class="muted">Hospody, kde cenu ještě nikdo z party nezadal – mise pro chábry</small></span><input type="checkbox" id="fpNoprice"${f.noprice ? ' checked' : ''}><i></i></label></section>
     <section><label class="fp__switch"><span><b>🧠 Hospodský kvíz</b><small class="muted">Jen hospody, kde se hraje kvíz</small></span><input type="checkbox" id="fpQuiz"${f.quiz ? ' checked' : ''}><i></i></label></section>
     ${isGuest() ? '' : `<section><label class="fp__switch"><span><b>👥 Jen od přátel</b><small class="muted">Hospody, které přidali tví přátelé (a ty)</small></span><input type="checkbox" id="fpFriends"${f.friends ? ' checked' : ''}><i></i></label></section>`}`;
   const n = visiblePubs().length;
@@ -1750,7 +1752,11 @@ function renderDetail() {
       <div class="section__head"><span class="label">Na čepu</span></div>
       ${taps.length
         ? `<div class="taps">${taps.map(tapHtml).join('')}</div>`
-        : `<p class="fine">Zatím nikdo nezapsal, co tu čepují. <button class="linkbtn" data-act="edit">Doplnit</button></p>`}
+        : `<div class="noprice">
+            <span class="noprice__icon">💰</span>
+            <div><b>Kolik tu stojí pivo?</b><small>Jsi tady nebo víš? Zadej, co čepují a za kolik – 10 vteřin a celá parta ti poděkuje.</small></div>
+            <button class="btn btn--sm" data-act="edit">Zadat ceny</button>
+          </div>`}
       <div class="verified"><span class="avatar avatar--xs" style="--c:${safeColor(profileOf(verifier).color)}">${esc(initial(nameOf(verifier)))}</span>Ověřil(a) ${esc(nameOf(verifier))} ${ago(p.verifiedAt || p.createdAt)}</div>
     </section>
 
@@ -3474,6 +3480,7 @@ function renderAdmin() {
         <div class="stat"><b>${globalStats ? globalStats.ratings.length : '…'}</b><span>hodnocení</span></div>
       </div>
       ${people.filter(x => isPending(x.uid)).length ? `<button class="pending-alert" data-pf="pending"><b>${people.filter(x => isPending(x.uid)).length}</b><span>${plural(people.filter(x => isPending(x.uid)).length, 'nový člověk čeká', 'noví lidé čekají', 'nových lidí čeká')} na schválení</span><i>Projít ›</i></button>` : ''}
+      ${(() => { const n = pubs.filter(p => !(p.taps || []).length || p.taps.every(t => t.web)).length; return n ? `<button class="pending-alert pending-alert--price" data-noprice><b>${n}</b><span>${plural(n, 'hospoda nemá', 'hospody nemají', 'hospod nemá')} ověřenou cenu</span><i>Ukázat na mapě ›</i></button>` : ''; })()}
       <button class="btn btn--ghost wide" style="margin-top:12px" data-go="activity">Celá aktivita party</button>
       <section class="section"><div class="section__head"><span class="label">Nově přidané</span></div>
         <div class="minilist">${recent.map(p => `<button class="minilist__item" data-open-pub="${esc(p.id)}"><span>${esc(p.name)}</span><span class="muted">${esc(nameOf(p.addedBy))} · ${ago(p.createdAt)}</span></button>`).join('')}</div></section>
@@ -3734,6 +3741,7 @@ function bindPages() {
     const fb = t.closest('[data-friend]');
     if (fb) { friendAction(fb); return; }
     if (t.closest('[data-myb]')) { openMyBeers(); return; }
+    if (t.closest('[data-noprice]')) { closeModal('page'); state.filters.noprice = true; filtersChanged(); if (!isDesktop()) setSnap('half'); return; }
     const pfb = t.closest('[data-pf]');
     if (pfb) { state.peopleFilter = pfb.dataset.pf; state.adminTab = 'people'; renderAdmin(); return; }
     const srt = t.closest('[data-psort], [data-bsort]');
@@ -3945,9 +3953,10 @@ function bindUi() {
   $('#filters').addEventListener('change', e => {
     if (e.target.id === 'fpFriends') { state.filters.friends = e.target.checked; filtersChanged(); }
     if (e.target.id === 'fpQuiz') { state.filters.quiz = e.target.checked; filtersChanged(); }
+    if (e.target.id === 'fpNoprice') { state.filters.noprice = e.target.checked; filtersChanged(); }
   });
   $('#fpReset').onclick = () => {
-    Object.assign(state.filters, { level: null, type: null, friends: false, quiz: false, sort: 'near', beers: new Set() });
+    Object.assign(state.filters, { level: null, type: null, friends: false, quiz: false, noprice: false, sort: 'near', beers: new Set() });
     state.filters.tags.clear();
     filtersChanged();
   };
