@@ -186,8 +186,10 @@ function enterApp() {
   renderList();
   store.onProfiles(p => { state.profiles = p; render(); if (state.openId) renderDetail(); }, fail);
   store.onPubs(list => {
+    const first = state.pubs === null;
     state.pubs = list;
     render();
+    if (first) fitToPubs();
     if (state.openId) renderDetail();
     if (state.pendingDeepLink && list.some(p => p.id === state.pendingDeepLink)) {
       openDetail(state.pendingDeepLink, { push: false });
@@ -325,6 +327,20 @@ function mapPadding() {
   return { top: 140, bottom: Math.min(vis, innerHeight * 0.6) + 10, left: 20, right: 20 };
 }
 
+// Při prvním načtení bez polohy ukázat hospody v okolí Ústí (ne celou republiku).
+function fitToPubs() {
+  if (state.pos || state.openId || state.pendingDeepLink || !state.pubs?.length) return;
+  const run = () => {
+    const home = { lat: START.center[1], lng: START.center[0] };
+    const near = state.pubs.filter(p => distance(home, p) < 15000);
+    if (!near.length) return;
+    const b = new maplibregl.LngLatBounds();
+    near.forEach(p => b.extend([p.lng, p.lat]));
+    map.fitBounds(b, { padding: mapPadding(), maxZoom: 15.5, duration: 900 });
+  };
+  state.mapReady ? run() : map.once('load', run);
+}
+
 /* ---------- Poloha ---------- */
 function locate(userAsked) {
   if (!navigator.geolocation) { if (userAsked) toast('Tenhle prohlížeč neumí zjistit polohu.'); return; }
@@ -413,12 +429,11 @@ function renderList(list) {
 
 function cardHtml(p, i) {
   const taps = (p.taps || []).slice(0, 3).map(t => esc(t.beer)).join(' · ');
-  const tags = (p.tags || []).slice(0, 2).map(esc).join(', ');
   const style = i >= 0 ? ` style="animation-delay:${Math.min(i, 10) * 35}ms"` : ' style="animation:none"';
   return `<button class="card${p.id === state.openId ? ' is-active' : ''}" data-id="${esc(p.id)}"${style}>
     <span class="card__name">${esc(p.name)}</span>
     <span class="card__dist">${fmtDist(p._d)}</span>
-    <span class="card__meta">${esc(p.type)}${priceHtml(p) ? '<span class="sep">·</span>' + priceHtml(p) : ''}${tags ? '<span class="sep">·</span>' + tags : ''}</span>
+    <span class="card__meta">${esc(p.type)}${priceHtml(p) ? '<span class="sep">·</span>' + priceHtml(p) : ''}</span>
     ${taps ? `<span class="card__taps">${taps}</span>` : ''}
   </button>`;
 }
