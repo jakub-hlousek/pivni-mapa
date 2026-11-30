@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
-  <link rel="stylesheet" href="styles.css?v=16">
+  <link rel="stylesheet" href="styles.css?v=17">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="icon.svg" alt="" width="84" height="84"><span>Pivní mapa</span></div>
@@ -50,7 +50,11 @@
       </button>
       <button class="avatar" id="meBtn" aria-label="Můj profil" aria-haspopup="true" aria-expanded="false"></button>
     </div>
-    <div class="chips" id="chips" role="toolbar" aria-label="Filtry"></div>
+    <div class="chips-wrap">
+      <div class="chips" id="chips" role="toolbar" aria-label="Filtry"></div>
+      <button class="chips-nav chips-nav--l" id="chipsPrev" tabindex="-1" aria-hidden="true">‹</button>
+      <button class="chips-nav chips-nav--r" id="chipsNext" tabindex="-1" aria-hidden="true">›</button>
+    </div>
 
     <!-- Profil: rozbalovací karta pod avatarem -->
     <div class="popover" id="profileMenu" role="dialog" aria-label="Profil" hidden>
@@ -63,7 +67,10 @@
       </div>
       <div class="pm-rank" id="pmRank"></div>
       <button class="btn" id="profileBtn">Můj profil</button>
-      <button class="btn btn--ghost" id="activityBtn">Aktivita party</button>
+      <div class="row">
+        <button class="btn btn--ghost" id="chatsBtn">💬 Zprávy</button>
+        <button class="btn btn--ghost" id="activityBtn">Aktivita</button>
+      </div>
       <button class="btn btn--ghost" id="adminBtn" hidden>👑 Správa webu</button>
       <button class="btn btn--ghost" id="installBtn" hidden>Přidat Pivní mapu na plochu</button>
       <button class="linkbtn" id="logoutBtn">Odhlásit se</button>
@@ -209,6 +216,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=19"></script>
+  <script type="module" src="app.js?v=20"></script>
 </body>
 </html>

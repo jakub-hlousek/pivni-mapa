@@ -111,6 +111,35 @@ service cloud.firestore {
       allow delete: if member() && (request.auth.uid in resource.data.users || admin());
     }
 
+    // Zprávy: jen mezi přijatými přáteli. Chat se zavře, jakmile se přátelství zruší.
+    function friendsOk(pairId) {
+      let path = /databases/$(database)/documents/friends/$(pairId);
+      return exists(path) && get(path).data.status == 'accepted'
+        && request.auth.uid in get(path).data.users;
+    }
+    match /chats/{pairId} {
+      allow read: if member() && request.auth.uid in resource.data.users;
+      allow create, update: if member() && friendsOk(pairId)
+        && request.resource.data.keys().hasOnly(['users', 'lastText', 'lastBy', 'lastAt', 'seen'])
+        && request.resource.data.users == get(/databases/$(database)/documents/friends/$(pairId)).data.users
+        && okOptText(request.resource.data, 'lastText', 160)
+        && (!('lastBy' in request.resource.data) || request.resource.data.lastBy is string)
+        && okTime(request.resource.data, 'lastAt')
+        && request.resource.data.seen is map;
+
+      match /messages/{msgId} {
+        allow read: if member() && friendsOk(pairId);
+        allow create: if member() && friendsOk(pairId)
+          && request.resource.data.keys().hasOnly(['by', 'text', 'pubId', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && okText(request.resource.data.text, 1000)
+          && (request.resource.data.text.size() > 0 || 'pubId' in request.resource.data)
+          && okOptText(request.resource.data, 'pubId', 40)
+          && okTime(request.resource.data, 'at');
+        allow delete: if member() && resource.data.by == request.auth.uid;
+      }
+    }
+
     function okPub(d) {
       return okText(d.name, 60) && d.name.size() > 0
         && d.lat is number && d.lat >= -90 && d.lat <= 90

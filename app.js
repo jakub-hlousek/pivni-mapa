@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=10';
+import { createStore, isDemo } from './store.js?v=11';
 
 /* =========================================================
    Nastavení
@@ -181,7 +181,7 @@ function watchRatings(pubId, slot, onChange) {
    ========================================================= */
 const state = {
   user: null, profile: null, profiles: {}, pubs: null, food: [],
-  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false }, friends: [],
+  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false }, friends: [], chats: [],
   mapMode: 'names', openId: null, hoverId: null, unsubFood: null, editing: null,
   placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
@@ -314,6 +314,8 @@ const ICON = {
   route: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.8A8 8 0 1 1 21 12z"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
 };
 
@@ -339,6 +341,7 @@ async function boot() {
   if (m) state.pendingDeepLink = m[1];
 
   renderChips();
+  initChipScroll();
   bindUi();
   initSheet();
   initMap();
@@ -385,6 +388,25 @@ function enterApp() {
     if (state.filters.friends) render();
     if (state.page === 'profile') renderProfilePage(true);
     if (state.page === 'activity') renderActivity();
+    if (state.page === 'chats') renderChats();
+  });
+  store.onChats(state.user.uid, list => {
+    const first = !state.chatsLoaded;
+    const prev = Object.fromEntries(state.chats.map(c => [c.id, c.lastAt || 0]));
+    state.chats = list;
+    state.chatsLoaded = true;
+    const me = state.user.uid;
+    if (!first) for (const c of list) {
+      const other = c.users.find(u => u !== me);
+      const viewing = state.page === 'chat' && state.chatWith === other;
+      if (c.lastBy !== me && c.lastAt > (prev[c.id] || 0) && !viewing) {
+        toast(`💬 ${nameOf(other)}: ${c.lastText || ''}`);
+        haptic([10, 60, 10]);
+      }
+    }
+    renderAvatar();
+    if (state.page === 'chats') renderChats();
+    if (state.page === 'chat') renderMessages();
   });
   touchLastSeen();
   store.onPubs(list => {
@@ -776,13 +798,51 @@ function cardHtml(p, i) {
   </button>`;
 }
 
+// Filtry jdou posouvat i myší: kolečkem, tažením a šipkami na okrajích.
+function updateChipNav() {
+  const el = $('#chips'), wrap = el.parentElement;
+  const max = el.scrollWidth - el.clientWidth;
+  wrap.classList.toggle('can-l', el.scrollLeft > 4);
+  wrap.classList.toggle('can-r', el.scrollLeft < max - 4);
+}
+function initChipScroll() {
+  const el = $('#chips');
+  el.addEventListener('scroll', updateChipNav, { passive: true });
+  addEventListener('resize', debounce(updateChipNav, 100));
+  el.addEventListener('wheel', e => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return;
+    e.preventDefault();
+    el.scrollLeft += e.deltaY;
+  }, { passive: false });
+  let drag = null;
+  el.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    drag = { x: e.clientX, left: el.scrollLeft, moved: false };
+  });
+  addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 5) { drag.moved = true; el.classList.add('dragging'); }
+    if (drag.moved) el.scrollLeft = drag.left - dx;
+  });
+  addEventListener('pointerup', () => {
+    if (drag?.moved) el.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true });
+    drag = null;
+    el.classList.remove('dragging');
+  });
+  const step = d => el.scrollBy({ left: d * el.clientWidth * 0.7, behavior: 'smooth' });
+  $('#chipsPrev').onclick = () => step(-1);
+  $('#chipsNext').onclick = () => step(1);
+  requestAnimationFrame(updateChipNav);
+}
 function renderChips() {
   const f = state.filters;
   const levels = LEVELS.map(l => `<button class="chip" data-level="${l.n}" aria-pressed="${f.level === l.n}"><span class="pdot" style="--p:${l.color}"></span>${l.label}</button>`).join('');
   const types = TYPES.map(t => `<button class="chip" data-type="${esc(t)}" aria-pressed="${f.type === t}">${esc(t)}</button>`).join('');
   const tags = FILTER_TAGS.map(t => `<button class="chip" data-tag="${esc(t)}" aria-pressed="${f.tags.has(t)}">${esc(t)}</button>`).join('');
   const friends = `<button class="chip" data-friends aria-pressed="${f.friends}">👥 Od přátel</button>`;
-  $('#chips').innerHTML = levels + friends + types + tags;
+  $('#chips').innerHTML = levels + types + tags + friends;
+  updateChipNav();
 }
 
 function renderAvatar() {
@@ -792,9 +852,9 @@ function renderAvatar() {
   const photo = safePhoto(p.photo);
   b.classList.toggle('has-photo', !!photo);
   b.innerHTML = photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : esc(initial(p.name));
-  const n = incomingRequests().length;
+  const n = incomingRequests().length + unreadChats().length;
   b.parentElement.classList.toggle('has-badge', n > 0);
-  b.setAttribute('aria-label', n ? `Profil (${n} ${plural(n, 'nová žádost', 'nové žádosti', 'nových žádostí')} o přátelství)` : 'Profil');
+  b.setAttribute('aria-label', n ? `Profil (${n} ${plural(n, 'novinka', 'novinky', 'novinek')})` : 'Profil');
 }
 
 function renderBeerSuggestions() {
@@ -1093,11 +1153,12 @@ function renderDetail() {
     ${p.tags?.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
     ${verdictHtml(p)}
 
-    <div class="actions" style="grid-template-columns:repeat(4,1fr)">
+    <div class="actions" style="grid-template-columns:repeat(${friendIds().size ? 5 : 4},1fr)">
       <a class="action action--primary" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">${ICON.route}Trasa</a>
       <button class="action${verifiedToday ? ' done' : ''}" data-act="verify">${ICON.check}${verifiedToday ? 'Ověřeno' : 'Pořád platí'}</button>
       <button class="action" data-act="edit">${ICON.edit}Upravit</button>
       <button class="action" data-act="share">${ICON.share}Sdílet</button>
+      ${friendIds().size ? `<button class="action" data-act="send">${ICON.chat}Poslat</button>` : ''}
     </div>
 
     <section class="section">
@@ -1493,6 +1554,8 @@ function openProfileMenu() {
   $('#adminBtn').hidden = !isAdmin();
   const inc = incomingRequests().length;
   $('#profileBtn').innerHTML = inc ? `Můj profil <span class="count-badge">${inc}</span>` : 'Můj profil';
+  const unread = unreadChats().length;
+  $('#chatsBtn').innerHTML = `💬 Zprávy${unread ? ` <span class="count-badge">${unread}</span>` : ''}`;
   menu.classList.remove('closing');
   menu.hidden = false;
   $('#meBtn').setAttribute('aria-expanded', 'true');
@@ -1622,7 +1685,7 @@ async function compressSquare(file, side, maxChars) {
 /* ---------- Profilová stránka ---------- */
 async function openProfilePage(uid) {
   closeProfileMenu();
-  state.page = 'profile';
+  setPage('profile');
   state.pageUid = uid;
   renderProfilePage();
   openModal('page');
@@ -1779,7 +1842,7 @@ function friendRel(uid) {
 function friendButtons(uid) {
   const rel = friendRel(uid);
   const u = esc(uid);
-  if (rel === 'friends') return `<button class="btn btn--ghost btn--sm" data-friend="remove" data-uid="${u}">✓ Přátelé</button>`;
+  if (rel === 'friends') return `<button class="btn btn--sm" data-chat="${u}">💬 Napsat</button><button class="btn btn--ghost btn--sm" data-friend="remove" data-uid="${u}" aria-label="Odebrat z přátel">✓ Přátelé</button>`;
   if (rel === 'out') return `<button class="btn btn--ghost btn--sm" data-friend="cancel" data-uid="${u}">Žádost odeslána · zrušit</button>`;
   if (rel === 'in') return `<button class="btn btn--sm" data-friend="accept" data-uid="${u}">Přijmout</button><button class="btn btn--ghost btn--sm" data-friend="decline" data-uid="${u}">Odmítnout</button>`;
   return `<button class="btn btn--sm" data-friend="add" data-uid="${u}">＋ Přidat do přátel</button>`;
@@ -1821,6 +1884,160 @@ function friendsSectionHtml() {
     ${out.length ? out.map(f => row(f.to, 'čeká na potvrzení')).join('') : ''}
     ${others.length ? `<details class="adder"><summary>Přidat přátele <span class="muted">(${others.length})</span></summary>${others.map(u => row(u, rankFor(statsFor(u).points).name)).join('')}</details>` : ''}
   </section>`;
+}
+
+/* =========================================================
+   Zprávy mezi přáteli
+   ========================================================= */
+const pairOf = uid => [state.user.uid, uid].sort().join('_');
+function chatOf(uid) { return state.chats.find(c => c.id === pairOf(uid)); }
+function unreadChats() {
+  const me = state.user?.uid, fr = friendIds();
+  return state.chats.filter(c => c.lastAt && c.lastBy !== me && (c.seen?.[me] || 0) < c.lastAt
+    && fr.has(c.users.find(u => u !== me)));
+}
+function setPage(name) {
+  if (state.page === 'chat' && name !== 'chat') leaveChat();
+  state.page = name;
+  $('#pageBody').classList.toggle('page__body--chat', name === 'chat');
+}
+function leaveChat() {
+  state.unsubMsgs?.();
+  state.unsubMsgs = null;
+  state.chatWith = null;
+  $('#pageBody')?.classList.remove('page__body--chat');
+}
+function autoGrow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 140) + 'px'; }
+
+function openChats() {
+  closeProfileMenu();
+  setPage('chats');
+  renderChats();
+  openModal('page');
+  $('#pageBody').scrollTop = 0;
+}
+function renderChats() {
+  const me = state.user.uid;
+  const ids = [...friendIds()].sort((a, b) => (chatOf(b)?.lastAt || 0) - (chatOf(a)?.lastAt || 0));
+  const unread = new Set(unreadChats().map(c => c.id));
+  $('#pageBody').innerHTML = `<div class="chats">
+    <h2 class="h-title">Zprávy</h2>
+    <p class="muted" style="margin:4px 0 14px">Domluvte se, kam se jde. Psát si můžou jen přátelé.</p>
+    ${ids.length ? `<div class="chatlist">${ids.map((u, i) => {
+      const c = chatOf(u);
+      const un = unread.has(c?.id);
+      const prev = c?.lastText ? (c.lastBy === me ? 'Ty: ' : '') + c.lastText : 'Zatím žádná zpráva. Napiš první!';
+      return `<button class="chatlist__item${un ? ' unread' : ''}" data-chat="${esc(u)}" style="animation-delay:${i * 30}ms">
+        ${avatarHtml(u)}
+        <span class="chatlist__txt"><b>${esc(nameOf(u))}</b><span>${esc(prev)}</span></span>
+        <span class="chatlist__meta">${c?.lastAt ? esc(agoShort(c.lastAt)) : ''}${un ? '<i class="dot"></i>' : ''}</span>
+      </button>`;
+    }).join('')}</div>`
+      : `<p class="fine">Zatím nemáš přátele. Přidej si partu ve svém profilu a můžete si psát.</p>
+         <button class="btn" style="margin-top:14px" data-go="me">Najít přátele</button>`}
+  </div>`;
+}
+
+function openChat(uid) {
+  if (!friendIds().has(uid)) { toast('Psát si můžou jen přátelé.'); return; }
+  closeProfileMenu();
+  if (state.chatWith !== uid) leaveChat();
+  setPage('chat');
+  state.chatWith = uid;
+  state.messages = [];
+  const p = profileOf(uid);
+  $('#pageBody').innerHTML = `<div class="chat">
+    <header class="chat__head">
+      <button class="iconbtn" data-go="chats" aria-label="Zpět na zprávy">‹</button>
+      <button class="chat__who" data-profile="${esc(uid)}">${avatarHtml(uid, 'avatar--sm', p)}<span><b>${esc(p.name || '?')}</b><small class="muted">${p.lastSeen ? 'aktivní ' + esc(agoShort(p.lastSeen)) : ''}</small></span></button>
+    </header>
+    <div class="chat__list" id="chatList" aria-live="polite"><p class="fine chat__empty">Načítám…</p></div>
+    <form class="chat__composer" id="chatForm" autocomplete="off">
+      <textarea class="input" name="msg" rows="1" maxlength="1000" placeholder="Zpráva pro ${esc(p.name || 'kámoše')}…" enterkeyhint="send" aria-label="Zpráva"></textarea>
+      <button class="chat__send" aria-label="Odeslat">${ICON.send}</button>
+    </form>
+  </div>`;
+  openModal('page');
+  const pair = pairOf(uid);
+  state.unsubMsgs = store.onMessages(pair, list => {
+    if (state.chatWith !== uid) return;
+    state.messages = list;
+    renderMessages();
+    const c = chatOf(uid);
+    const me = state.user.uid;
+    if (list.length && (c?.seen?.[me] || 0) < (list.at(-1).at || 0)) store.markSeen(pair, [me, uid].sort(), me).catch(() => {});
+  });
+  if (canHover()) setTimeout(() => $('#chatForm [name=msg]')?.focus({ preventScroll: true }), 350);
+}
+
+function renderMessages() {
+  const box = $('#chatList');
+  if (!box) return;
+  const me = state.user.uid;
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 120 || !box.dataset.ready;
+  const list = state.messages;
+  if (!list.length) {
+    const qs = ['Jdeme na pivo? 🍺', 'Kam dneska?', 'Platím první rundu.'];
+    box.innerHTML = `<div class="chat__empty"><span class="chat__wave">🍻</span><p class="fine">Tady začíná váš pokec. Co takhle:</p>
+      <div class="chat__quick">${qs.map(q => `<button class="chip chip--flat" data-quick="${esc(q)}">${esc(q)}</button>`).join('')}</div></div>`;
+    box.dataset.ready = '1';
+    return;
+  }
+  let html = '', prev = null;
+  for (const m of list) {
+    if (!prev || m.at - prev.at > 3600000 || dayLabel(m.at) !== dayLabel(prev.at)) {
+      html += `<div class="chat__time">${esc(dayLabel(m.at))} ${new Date(m.at).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })}</div>`;
+    }
+    const mine = m.by === me;
+    const cont = prev && prev.by === m.by && m.at - prev.at < 300000;
+    let body;
+    if (m.pubId) {
+      const pub = pubById(m.pubId);
+      body = pub ? `<button class="chat__pub" data-open-pub="${esc(pub.id)}"><span class="chat__pubpin">📍</span><span><b>${esc(pub.name)}</b><small>${[esc(pub.type), priceHtml(pub)].filter(Boolean).join(' · ')}</small></span></button>`
+        : '<span class="muted">Hospoda už není na mapě.</span>';
+    } else body = esc(m.text).replace(/\n/g, '<br>');
+    html += `<div class="msg${mine ? ' msg--me' : ''}${cont ? ' msg--cont' : ''}${m.pubId ? ' msg--pub' : ''}" title="${esc(new Date(m.at).toLocaleString('cs-CZ'))}">${body}</div>`;
+    prev = m;
+  }
+  const c = chatOf(state.chatWith);
+  const last = list.at(-1);
+  if (last.by === me && (c?.seen?.[state.chatWith] || 0) >= last.at) html += '<div class="msg__seen">Viděno</div>';
+  box.innerHTML = html;
+  if (near) box.scrollTop = box.scrollHeight;
+  box.dataset.ready = '1';
+}
+
+async function sendChat(text, pubId) {
+  const uid = state.chatWith;
+  text = String(text || '').trim().slice(0, 1000);
+  if (!uid || (!text && !pubId)) return;
+  const me = state.user.uid;
+  try {
+    await store.sendMessage(pairOf(uid), [me, uid].sort(), pubId ? { by: me, text: '', pubId } : { by: me, text });
+    haptic(8);
+    const box = $('#chatList');
+    if (box) box.scrollTop = box.scrollHeight;
+  } catch (err) { fail(err); }
+}
+
+// „Poslat“ z detailu hospody: vybereš kámoše a hospoda mu přijde do chatu.
+function openSendPub(pubId) {
+  state.sendPubId = pubId;
+  setPage('sendpub');
+  const p = pubById(pubId);
+  const ids = [...friendIds()].sort((a, b) => (chatOf(b)?.lastAt || 0) - (chatOf(a)?.lastAt || 0));
+  $('#pageBody').innerHTML = `<div>
+    <h2 class="h-title">Poslat hospodu</h2>
+    <p class="muted" style="margin:4px 0 14px">${esc(p?.name || '')} · komu?</p>
+    <div class="chatlist">${ids.map(u => `<button class="chatlist__item" data-sendpub="${esc(u)}">${avatarHtml(u)}<span class="chatlist__txt"><b>${esc(nameOf(u))}</b></span><span class="chatlist__meta">${ICON.send}</span></button>`).join('')}</div>
+  </div>`;
+  openModal('page');
+}
+async function sendPubTo(uid) {
+  const pubId = state.sendPubId;
+  openChat(uid);
+  await sendChat('', pubId);
+  toast(`Posláno: ${nameOf(uid)}`);
 }
 
 /* =========================================================
@@ -1869,7 +2086,7 @@ function dayLabel(ts) {
 }
 async function openActivity(tab) {
   closeProfileMenu();
-  state.page = 'activity';
+  setPage('activity');
   state.actTab = tab || state.actTab || (friendIds().size ? 'friends' : 'all');
   renderActivity();
   openModal('page');
@@ -1989,7 +2206,7 @@ async function openLightbox(pubId, photoId) {
 async function openAdmin(tab) {
   if (!isAdmin()) return;
   closeProfileMenu();
-  state.page = 'admin';
+  setPage('admin');
   state.adminTab = tab || state.adminTab || 'overview';
   renderAdmin();
   openModal('page');
@@ -2092,7 +2309,7 @@ function openModal(id) {
 }
 function closeModal(id) {
   $('#' + id).classList.remove('open');
-  if (id === 'page') state.page = null;
+  if (id === 'page') { state.page = null; leaveChat(); }
   lastFocus?.focus?.({ preventScroll: true });
 }
 function confirmDialog(text, okLabel = 'Smazat') {
@@ -2117,6 +2334,12 @@ function bindPages() {
     if (prof) { openProfilePage(prof.dataset.profile); return; }
     const pub = t.closest('[data-open-pub]');
     if (pub) { closeModal('page'); openDetail(pub.dataset.openPub); return; }
+    const ch = t.closest('[data-chat]');
+    if (ch) { openChat(ch.dataset.chat); return; }
+    const sp = t.closest('[data-sendpub]');
+    if (sp) { sendPubTo(sp.dataset.sendpub); return; }
+    const qr = t.closest('[data-quick]');
+    if (qr) { sendChat(qr.dataset.quick); return; }
     const fb = t.closest('[data-friend]');
     if (fb) { friendAction(fb); return; }
     const at = t.closest('[data-acttab]');
@@ -2128,13 +2351,22 @@ function bindPages() {
     const go = t.closest('[data-go]');
     if (go?.dataset.go === 'admin') { openAdmin(); return; }
     if (go?.dataset.go === 'activity') { openActivity(); return; }
+    if (go?.dataset.go === 'chats') { openChats(); return; }
+    if (go?.dataset.go === 'me') { openProfilePage(state.user.uid); return; }
     if (go?.dataset.go === 'logout') { closeModal('page'); store.signOut().catch(fail); return; }
     const ph = t.closest('[data-photo]');
     if (ph) { applyAvatar(ph.dataset.photo === 'google' ? safePhoto(state.user?.photo) : '').catch(fail); return; }
     if (t.closest('[data-close]')) closeModal('page');
   });
   page.addEventListener('change', e => { if (e.target.matches('#avatarInput, #avatarInput2')) setAvatar(e.target.files?.[0]); });
-  page.addEventListener('submit', e => { if (e.target.id === 'profEdit') saveProfilePage(e); });
+  page.addEventListener('submit', e => {
+    if (e.target.id === 'profEdit') saveProfilePage(e);
+    if (e.target.id === 'chatForm') { e.preventDefault(); const i = e.target.msg; sendChat(i.value); i.value = ''; i.focus(); autoGrow(i); }
+  });
+  page.addEventListener('input', e => { if (e.target.name === 'msg') autoGrow(e.target); });
+  page.addEventListener('keydown', e => {
+    if (e.target.name === 'msg' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && canHover()) { e.preventDefault(); e.target.form.requestSubmit(); }
+  });
   const lb = $('#lightbox');
   lb.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal('lightbox'); });
   $('#lbPrev').onclick = () => lb._step?.(-1);
@@ -2163,6 +2395,7 @@ function bindUi() {
   $('#profileBtn').onclick = () => openProfilePage(state.user.uid);
   $('#adminBtn').onclick = () => openAdmin();
   $('#activityBtn').onclick = () => openActivity();
+  $('#chatsBtn').onclick = () => openChats();
   bindPages();
   document.addEventListener('pointerdown', e => {
     if (!$('#profileMenu').hidden && !e.target.closest('#profileMenu, #meBtn')) closeProfileMenu();
@@ -2270,6 +2503,9 @@ function bindUi() {
           else { await navigator.clipboard.writeText(url); toast('Odkaz zkopírován.'); }
           break;
         }
+        case 'send':
+          openSendPub(p.id);
+          break;
         case 'move':
           startPlacing('move', p);
           break;

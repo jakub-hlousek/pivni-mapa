@@ -111,6 +111,23 @@ async function createFirebaseStore() {
     acceptFriend: id => bg(F.updateDoc(F.doc(db, 'friends', id), { status: 'accepted', at: Date.now() })),
     removeFriend: id => bg(F.deleteDoc(F.doc(db, 'friends', id))),
 
+    // Chat mezi přáteli: chats/{dvojice} = souhrn (poslední zpráva, kdo co viděl), zprávy v podkolekci.
+    onChats: (uid, cb) => F.onSnapshot(
+      F.query(F.collection(db, 'chats'), F.where('users', 'array-contains', uid)),
+      s => cb(list(s)), logErr),
+    onMessages: (pairId, cb) => F.onSnapshot(
+      F.query(F.collection(db, 'chats', pairId, 'messages'), F.orderBy('at', 'desc'), F.limit(150)),
+      s => cb(list(s).reverse()), logErr),
+    async sendMessage(pairId, users, msg) {
+      const at = Date.now();
+      await bg(F.setDoc(F.doc(F.collection(db, 'chats', pairId, 'messages')), { ...msg, at }));
+      const lastText = msg.pubId ? '📍 Poslal(a) hospodu' : msg.text.slice(0, 120);
+      await bg(F.setDoc(F.doc(db, 'chats', pairId), { users, lastText, lastBy: msg.by, lastAt: at, seen: { [msg.by]: at } }, { merge: true }));
+    },
+    markSeen: (pairId, users, uid) =>
+      bg(F.setDoc(F.doc(db, 'chats', pairId), { users, seen: { [uid]: Date.now() } }, { merge: true })),
+    deleteMessage: (pairId, id) => bg(F.deleteDoc(F.doc(db, 'chats', pairId, 'messages', id))),
+
     // Statistiky přes všechny hospody (pro profily a správu webu).
     async getAllRatings() {
       const s = await F.getDocs(F.collectionGroup(db, 'ratings'));
@@ -124,7 +141,7 @@ async function createFirebaseStore() {
 }
 
 function createDemoStore() {
-  const KEY = 'pivni-mapa-demo-v4';
+  const KEY = 'pivni-mapa-demo-v5';
   let state;
   try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
   if (!state) state = seed();
@@ -169,6 +186,27 @@ function createDemoStore() {
     },
     async acceptFriend(id) { const f = state.friends?.find(x => x.id === id); if (f) { f.status = 'accepted'; f.at = Date.now(); save(); } },
     async removeFriend(id) { state.friends = (state.friends || []).filter(x => x.id !== id); save(); },
+    onChats: (uid, cb) => watch(() => cb(Object.entries(state.chats ||= {}).filter(([, c]) => c.users.includes(uid)).map(([id, c]) => ({ id, ...c, messages: undefined })))),
+    onMessages: (pairId, cb) => watch(() => cb([...(state.chats?.[pairId]?.messages || [])])),
+    async sendMessage(pairId, users, msg) {
+      const c = ((state.chats ||= {})[pairId] ||= { users, messages: [], seen: {} });
+      const at = Date.now();
+      c.messages.push({ id: newId(), ...msg, at });
+      Object.assign(c, { lastText: msg.pubId ? '📍 Poslal(a) hospodu' : msg.text.slice(0, 120), lastBy: msg.by, lastAt: at });
+      c.seen[msg.by] = at;
+      save();
+      // Ukázka: kamarád odpoví.
+      const other = users.find(u => u !== msg.by);
+      const replies = ['Jdu! Za 20 minut tam?', 'Dneska ne, zítra určitě 🍺', 'Tam točej dobrou dvanáctku.', 'Beru, kdo platí první rundu?', '😂 jasně'];
+      setTimeout(() => {
+        const t = Date.now();
+        c.messages.push({ id: newId(), by: other, text: replies[Math.floor(Math.random() * replies.length)], at: t });
+        Object.assign(c, { lastText: c.messages.at(-1).text, lastBy: other, lastAt: t });
+        save();
+      }, 1400);
+    },
+    async markSeen(pairId, users, uid) { const c = state.chats?.[pairId]; if (c) { c.seen[uid] = Date.now(); save(); } },
+    async deleteMessage(pairId, id) { const c = state.chats?.[pairId]; if (c) { c.messages = c.messages.filter(m => m.id !== id); save(); } },
     onPhotos: (pubId, cb) => watch(() => cb(((state.photos ||= {})[pubId] || []).map(({ full, ...x }) => x))),
     async addPhoto(pubId, data) { const id = newId(); ((state.photos ||= {})[pubId] ||= []).push({ id, ...data }); save(); return id; },
     async getPhotoFull(pubId, id) { return state.photos?.[pubId]?.find(x => x.id === id)?.full || null; },
@@ -196,7 +234,20 @@ function seed() {
     },
     friends: [
       { id: 'ja_mara', users: ['ja', 'mara'], from: 'mara', to: 'ja', status: 'pending', at: now - 2 * 3600000 },
+      { id: 'ja_pepa', users: ['ja', 'pepa'], from: 'pepa', to: 'ja', status: 'accepted', at: now - 5 * day },
     ],
+    chats: {
+      ja_pepa: {
+        users: ['ja', 'pepa'], seen: { ja: now - day, pepa: now - 40 * 60000 },
+        lastText: 'Dneska Kohoutek? Mají novou kvasnicovou 🍺', lastBy: 'pepa', lastAt: now - 40 * 60000,
+        messages: [
+          { id: 'm1', by: 'ja', text: 'Byl jsi už v Kraft & Klid?', at: now - day - 3600000 },
+          { id: 'm2', by: 'pepa', text: 'Jo, drahý ale IPA stojí za to.', at: now - day - 3000000 },
+          { id: 'm3', by: 'pepa', pubId: 'p1', text: '', at: now - 41 * 60000 },
+          { id: 'm4', by: 'pepa', text: 'Dneska Kohoutek? Mají novou kvasnicovou 🍺', at: now - 40 * 60000 },
+        ],
+      },
+    },
     pubs: [
       { id: 'p1', name: 'U Zlatého kohoutku', lat: 50.6611926, lng: 14.0335246, type: 'Hospoda', tags: ['Zahrádka', 'Jídlo'],
         taps: [tap('Pilsner Urquell 12°', 0.5, 59, 'pepa', 9), tap('Kozel 11°', 0.5, 49, 'pepa', 9)],
