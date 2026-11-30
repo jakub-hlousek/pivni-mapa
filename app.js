@@ -877,7 +877,8 @@ function visiblePubs() {
 const SORTS = {
   near: { label: 'Nejblíž', fn: (a, b) => a._d - b._d },
   cheap: { label: 'Nejlevnější', fn: (a, b) => (cheapest(a) ?? 1e9) - (cheapest(b) ?? 1e9) || a._d - b._d },
-  new: { label: 'Nejnovější', fn: (a, b) => (b.createdAt || 0) - (a.createdAt || 0) },
+  new: { label: '🆕 Nejnovější přidané', fn: (a, b) => (b.createdAt || 0) - (a.createdAt || 0) },
+  verified: { label: 'Čerstvě ověřené', fn: (a, b) => (b.verifiedAt || 0) - (a.verifiedAt || 0) || a._d - b._d },
   name: { label: 'Abecedně', fn: (a, b) => a.name.localeCompare(b.name, 'cs') },
 };
 function activeFilters() {
@@ -1021,8 +1022,10 @@ function cardHtml(p, i) {
     ${cardBadges(p)}
   </button>`;
 }
+const NEW_DAYS = 7; // jak dlouho je hospoda „nová“
 function cardBadges(p) {
   const out = [];
+  if (p.createdAt && Date.now() - p.createdAt < NEW_DAYS * 86400000) out.push(`<span class="cbadge cbadge--new">🆕 Nová · ${esc(ago(p.createdAt))}</span>`);
   const ev = eventsAt(p.id)[0];
   if (ev) out.push(`<span class="cbadge cbadge--ev">📅 ${esc(fmtWhen(ev.at))} · ${ev.going.length} ${plural(ev.going.length, 'jde', 'jdou', 'jde')}</span>`);
   const q = quizOf(p);
@@ -1361,7 +1364,8 @@ function renderChips() {
   const mine = mb.length
     ? `<button class="chip" data-mine aria-pressed="${sameSet(f.beers, new Set(mb))}" title="${esc(mb.join(', '))}">⭐ Moje piva</button>`
     : f.beers.size ? `<button class="chip" data-mine aria-pressed="true">🍺 ${esc([...f.beers][0])}${f.beers.size > 1 ? ` +${f.beers.size - 1}` : ''} ✕</button>` : '';
-  $('#chips').innerHTML = mine + levels + quiz + types + tags + (isGuest() ? '' : friends);
+  const fresh = `<button class="chip" data-sortnew aria-pressed="${f.sort === 'new'}">🆕 Nejnovější</button>`;
+  $('#chips').innerHTML = mine + fresh + levels + quiz + types + tags + (isGuest() ? '' : friends);
   updateChipNav();
 }
 
@@ -3415,9 +3419,22 @@ async function openAdmin(tab) {
   if (state.page === 'admin') renderAdmin();
 }
 
+const ADMIN_PEOPLE_SORTS = {
+  new: { label: '🆕 Nejnovější', fn: (a, b) => (b.createdAt || 0) - (a.createdAt || 0) },
+  active: { label: 'Naposledy aktivní', fn: (a, b) => (b.lastSeen || 0) - (a.lastSeen || 0) },
+  points: { label: 'Nejvíc bodů', fn: (a, b) => b.st.points - a.st.points },
+  name: { label: 'Abecedně', fn: (a, b) => (a.name || '').localeCompare(b.name || '', 'cs') },
+};
+const ADMIN_PUB_SORTS = {
+  new: { label: '🆕 Nejnovější', fn: (a, b) => (b.createdAt || 0) - (a.createdAt || 0) },
+  verified: { label: 'Naposledy ověřené', fn: (a, b) => (b.verifiedAt || 0) - (a.verifiedAt || 0) },
+  stale: { label: 'Dlouho neověřené', fn: (a, b) => (a.verifiedAt || 0) - (b.verifiedAt || 0) },
+  name: { label: 'Abecedně', fn: (a, b) => a.name.localeCompare(b.name, 'cs') },
+};
 function renderAdmin() {
   const tab = state.adminTab;
   const pubs = state.pubs || [];
+  const adminSortHtml = (sorts, cur, attr) => `<div class="sortbar"><span class="muted">Řadit:</span>${Object.entries(sorts).map(([k, s]) => `<button class="chip chip--flat chip--xs" ${attr}="${k}" aria-pressed="${cur === k}">${s.label}</button>`).join('')}</div>`;
   const people = Object.entries(state.profiles).map(([uid, p]) => ({ uid, ...p, st: statsFor(uid) }))
     .sort((a, b) => b.st.points - a.st.points);
   const q = norm(state.adminQ || '');
@@ -3445,9 +3462,11 @@ function renderAdmin() {
     const counts = Object.fromEntries(Object.entries(groups).map(([k, f]) => [k, people.filter(f).length]));
     const pf = state.peopleFilter || (counts.pending ? 'pending' : 'all');
     const labels = { pending: 'Ke schválení', chabr: '🍺 Chábři', banned: 'Vyhození', all: 'Všichni' };
-    const shown = people.filter(groups[pf]).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const ps = state.adminPeopleSort || 'new';
+    const shown = people.filter(groups[pf]).sort(ADMIN_PEOPLE_SORTS[ps].fn);
     const me = state.user.uid;
-    body = `<div class="fp__chips" style="margin-bottom:12px">${Object.keys(groups).map(k => `<button class="chip chip--flat" data-pf="${k}" aria-pressed="${pf === k}">${labels[k]} <span class="muted">${counts[k]}</span></button>`).join('')}</div>
+    body = `<div class="fp__chips" style="margin-bottom:8px">${Object.keys(groups).map(k => `<button class="chip chip--flat" data-pf="${k}" aria-pressed="${pf === k}">${labels[k]} <span class="muted">${counts[k]}</span></button>`).join('')}</div>
+      ${adminSortHtml(ADMIN_PEOPLE_SORTS, ps, 'data-psort')}
       ${pf === 'pending' ? '<p class="fine" style="margin:0 2px 10px">Noví lidé, co se přihlásili. Udělej z nich Chábry, nebo je vyhoď.</p>' : ''}
       ${!shown.length ? '<p class="fine">Nikdo.</p>' : ''}
       <div class="minilist">${shown.map(x => {
@@ -3469,12 +3488,14 @@ function renderAdmin() {
         </div>
       </div>`; }).join('')}</div>`;
   } else if (tab === 'pubs') {
+    const bs = state.adminPubSort || 'new';
     const list = pubs.filter(p => !q || norm(p.name).includes(q) || norm(nameOf(p.addedBy)).includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+      .sort(ADMIN_PUB_SORTS[bs].fn);
     body = `<input class="input" id="adminQ" placeholder="Hledat hospodu nebo autora" value="${esc(state.adminQ || '')}" autocomplete="off">
+      <div style="margin-top:10px">${adminSortHtml(ADMIN_PUB_SORTS, bs, 'data-bsort')}</div>
       <p class="fine" style="margin:8px 2px">${list.length} z ${pubs.length}</p>
       <div class="minilist">${list.map(p => `<div class="admin-row">
-        <div class="admin-row__main" data-open-pub="${esc(p.id)}"><div><b>${esc(p.name)}</b><span class="muted">${esc(p.type)} · ${esc(nameOf(p.addedBy))} · ${fmtDate(p.createdAt)}</span></div></div>
+        <div class="admin-row__main" data-open-pub="${esc(p.id)}"><div><b>${esc(p.name)}</b><span class="muted">${esc(p.type)} · přidal(a) ${esc(nameOf(p.addedBy))} ${p.createdAt ? ago(p.createdAt) : ''}${p.verifiedAt ? ` · ověřeno ${ago(p.verifiedAt)}` : ''}</span></div></div>
         <div class="admin-row__acts"><button class="btn btn--ghost" data-open-pub="${esc(p.id)}">Otevřít</button><button class="btn btn--danger" data-admin="delpub" data-id="${esc(p.id)}">Smazat</button></div>
       </div>`).join('')}</div>`;
   } else {
@@ -3667,6 +3688,12 @@ function bindPages() {
     if (t.closest('[data-myb]')) { openMyBeers(); return; }
     const pfb = t.closest('[data-pf]');
     if (pfb) { state.peopleFilter = pfb.dataset.pf; state.adminTab = 'people'; renderAdmin(); return; }
+    const srt = t.closest('[data-psort], [data-bsort]');
+    if (srt) {
+      if (srt.dataset.psort) state.adminPeopleSort = srt.dataset.psort;
+      if (srt.dataset.bsort) state.adminPubSort = srt.dataset.bsort;
+      renderAdmin(); return;
+    }
     const evb = t.closest('[data-evact]');
     if (evb) { eventAction(evb); return; }
     if (t.closest('[data-evnew]')) { openEventEditor(state.openId || null); return; }
@@ -3871,6 +3898,11 @@ function bindUi() {
     if (b.dataset.type) f.type = f.type === b.dataset.type ? null : b.dataset.type;
     if (b.dataset.tag) f.tags.has(b.dataset.tag) ? f.tags.delete(b.dataset.tag) : f.tags.add(b.dataset.tag);
     if ('quiz' in b.dataset) f.quiz = !f.quiz;
+    if ('sortnew' in b.dataset) {
+      f.sort = f.sort === 'new' ? 'near' : 'new';
+      // Ať je výsledek hned vidět: na mobilu vytáhnout seznam.
+      if (f.sort === 'new' && !isDesktop() && $('#sheet').dataset.snap === 'peek') setSnap('half');
+    }
     if ('mine' in b.dataset) {
       const mb = new Set(myBeers());
       f.beers = !mb.size || sameSet(f.beers, mb) ? new Set() : mb;

@@ -1315,3 +1315,9 @@ body:has(.modal.open) .tour { opacity: 0; pointer-events: none; }
 }
 .legal__collab { padding: 14px 16px; border-radius: 18px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 .legal__collab p:last-child { margin-bottom: 0; }
+
+/* Nejnovější */
+.cbadge--new { background: color-mix(in srgb, #2F6DE1 14%, var(--surface)); color: #2459BD; }
+.sortbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.sortbar .muted { font-size: 12.5px; margin-right: 2px; }
+.chip--xs { height: 30px; padding: 0 11px; font-size: 12.5px; }
