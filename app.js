@@ -450,6 +450,7 @@ const SNAPS = ['full', 'half', 'peek']; // seřazeno shora dolů
 function setSnap(snap) {
   $('#sheet').dataset.snap = snap;
   $('#addBtn').classList.toggle('hide', snap === 'full');
+  document.body.classList.toggle('sheet-full', snap === 'full' && !isDesktop());
   requestAnimationFrame(updateSheetVis);
   setTimeout(updateSheetVis, 480);
 }
@@ -460,7 +461,7 @@ function updateSheetVis() {
 }
 function snapY(snap) {
   const h = $('#sheet').offsetHeight;
-  if (snap === 'full') return 0;
+  if (snap === 'full') return 72;
   if (snap === 'half') return innerHeight * 0.46;
   return h - 128;
 }
@@ -613,7 +614,7 @@ function renderDetail() {
 
     <section class="section">
       <div class="section__head"><span class="label">Jídlo</span><span class="muted">${state.food.length ? state.food.length + '×' : ''}</span></div>
-      ${state.food.length ? state.food.map(foodHtml).join('') : '<p class="fine">Ještě nikdo nic nezapsal.</p>'}
+      ${state.food.length ? state.food.map((f, i) => foodHtml(f, samePub ? -1 : i)).join('') : '<p class="fine">Ještě nikdo nic nezapsal.</p>'}
       <details class="adder"${wasOpen ? ' open' : ''}>
         <summary>Co sis tu dal(a)?</summary>
         <form class="foodform" id="foodForm">
@@ -652,7 +653,7 @@ function tapHtml(t) {
 function foodHtml(f, i) {
   const pr = profileOf(f.by);
   const mine = f.by === state.user?.uid || isAdmin();
-  return `<div class="food" style="animation-delay:${Math.min(i, 6) * 40}ms">
+  return `<div class="food" style="${i < 0 ? 'animation:none' : `animation-delay:${Math.min(i, 6) * 40}ms`}">
     <div class="food__top"><span>${f.verdict === 'down' ? '👎' : '👍'} ${esc(f.dish)}</span>${f.price ? `<span class="tap__price">${Math.round(f.price)} Kč</span>` : ''}</div>
     ${f.note ? `<div class="food__note">${esc(f.note)}</div>` : ''}
     <div class="food__by"><span class="avatar avatar--xs" style="--c:${safeColor(pr.color)}">${esc(initial(pr.name))}</span>${esc(pr.name || 'někdo')} · ${ago(f.createdAt)}${mine ? ` · <button class="linkbtn" data-act="delfood" data-id="${esc(f.id)}">smazat</button>` : ''}</div>

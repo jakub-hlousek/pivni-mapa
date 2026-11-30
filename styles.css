@@ -172,7 +172,7 @@ button.avatar:active { transform: scale(.92); }
 }
 .sheet[data-snap="peek"] { --y: calc(94dvh - 128px - var(--safe-b)); }
 .sheet[data-snap="half"] { --y: 46dvh; }
-.sheet[data-snap="full"] { --y: 0px; }
+.sheet[data-snap="full"] { --y: calc(72px + var(--safe-t)); }
 .sheet.dragging { transition: none; }
 .sheet__grip { flex: none; display: grid; place-items: center; height: 26px; cursor: grab; touch-action: none; }
 .sheet__grip span { width: 40px; height: 5px; border-radius: 3px; background: var(--line); }
@@ -329,6 +329,8 @@ textarea.input { height: auto; min-height: 80px; padding: 12px 14px; resize: ver
 .fab:active { transform: scale(.95); }
 .fab.hide { opacity: 0; transform: scale(.8); pointer-events: none; }
 body.dragging .fab { transition: transform .2s, opacity .2s; }
+.chips, .mapctl { transition: opacity .25s var(--ease), transform .3s var(--spring); }
+body.sheet-full .chips, body.sheet-full .mapctl { opacity: 0; transform: translateY(-6px); pointer-events: none; }
 
 /* ---------- Umisťování ---------- */
 .crosshair {
@@ -420,6 +422,7 @@ body[data-screen="loading"] .top, body[data-screen="loading"] .sheet, body[data-
     border-radius: 22px; box-shadow: var(--shadow-2); transform: none !important;
   }
   .sheet__grip { display: none; }
+  body.sheet-full .chips, body.sheet-full .mapctl { opacity: 1; transform: none; pointer-events: auto; }
   .view { padding-top: 6px; padding-bottom: 24px; }
   .mapctl { top: 16px; right: 16px; }
   .fab { right: 20px; bottom: 44px !important; }
