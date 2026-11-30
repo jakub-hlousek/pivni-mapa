@@ -413,7 +413,13 @@ function enterApp() {
   }, fail);
   store.onPresence?.(list => { state.presence = new Map(list.map(x => [x.id, x.at || 0])); renderPresence(); });
   presenceTick = setInterval(renderPresence, 30000);
+  maybeStartTour();
   if (isGuest()) { renderChips(); return; }
+  // Správce webu (truffyx) je vždy Majitel – a tím i Chábr.
+  if (isAdmin() && state.profile && state.profile.role !== 'owner') {
+    state.profile = { ...state.profile, role: 'owner' };
+    store.saveProfile(state.user.uid, { role: 'owner' });
+  }
   startHeartbeat();
   store.onProfiles(p => { state.profiles = p; render(); if (state.openId) renderDetail(); }, fail);
   store.onBans(list => {
@@ -2356,7 +2362,7 @@ function renderProfilePage(keepForm) {
         ${own ? `<label class="prof__cam" title="Změnit profilovou fotku" aria-label="Změnit profilovou fotku"><input type="file" accept="image/*" id="avatarInput" hidden>📷</label>` : ''}
       </div>
       <h2 class="prof__name">${esc(p.name || 'Neznámý')}</h2>
-      <div class="prof__rank">${rank.icon} ${esc(rank.name)}${p.role === 'owner' ? ' <span class="prof__owner">Majitel</span>' : ''}${p.role === 'chabr' ? ' <span class="prof__owner prof__chabr">🍺 Chábr</span>' : ''}${isBannedUid(uid) ? ' <span class="prof__owner prof__banned">Vyhozen</span>' : ''}${p.founder ? ' <span class="prof__owner">Zakladatel</span>' : ''}</div>
+      <div class="prof__rank">${rank.icon} ${esc(rank.name)}${p.role === 'owner' ? ' <span class="prof__owner">👑 Majitel</span>' : ''}${p.role === 'chabr' || p.role === 'owner' ? ' <span class="prof__owner prof__chabr">🍺 Chábr</span>' : ''}${isBannedUid(uid) ? ' <span class="prof__owner prof__banned">Vyhozen</span>' : ''}${p.founder ? ' <span class="prof__owner">Zakladatel</span>' : ''}</div>
       ${p.bio ? `<p class="prof__bio">${esc(p.bio)}</p>` : own ? '<p class="prof__bio muted">Bio zatím prázdné. Napiš o sobě pár slov níž.</p>' : ''}
       <div class="prof__level">
         <div class="progress"><i style="width:${Math.round(rank.progress * 100)}%"></i></div>
@@ -3119,12 +3125,16 @@ const entrancePhoto = pubId => (state.photos?.[pubId] || []).filter(x => x.kind 
    Zdroj: OpenStreetMap (štítky image / wikimedia_commons u podniku) a Wikimedia Commons
    (fotky v okolí, jejichž název obsahuje jméno hospody). Obojí je volně k použití s uvedením autora.
    Hledá se podle polohy HOSPODY, nikdy podle polohy uživatele. Výsledek se pamatuje 14 dní. */
-const WEB_PHOTO_KEY = 'zaplout-webphoto-v1';
+const WEB_PHOTO_KEY = 'zaplout-webphoto-v2';
 const WEB_PHOTO_TTL = 14 * 86400000;
 const webPhotoCache = (() => { try { return JSON.parse(localStorage.getItem(WEB_PHOTO_KEY)) || {}; } catch { return {}; } })();
 const webPhotoPending = new Set();
 const GENERIC_WORDS = /\b(restaurace|restaurant|hospoda|hostinec|pivnice|pub|bar|na|u|v|the|a|pod|nad|hotel|kavarna|bistro)\b/g;
-const keyWords = name => norm(name).replace(GENERIC_WORDS, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 4);
+// Města a obecná slova by našla cizí fotky („Restaurace Praha“ ≠ jakákoli fotka Prahy).
+const PLACE_WORDS = new Set(['praha', 'prague', 'prag', 'brno', 'ostrava', 'plzen', 'usti', 'labem', 'liberec', 'olomouc', 'pardubice', 'hradec', 'kralove', 'ceske', 'budejovice', 'cesky', 'ceska', 'mesto', 'nove', 'stare', 'mala', 'strana', 'nadrazi', 'namesti', 'centrum', 'zlata', 'zlaty', 'zlateho', 'stara', 'novy', 'nova']);
+const keyWords = name => norm(name).replace(GENERIC_WORDS, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !PLACE_WORDS.has(w));
+// Shoda jen když název obsahuje VŠECHNA podstatná slova jména (a aspoň jedno takové slovo je).
+const nameMatches = (name, text) => { const kw = keyWords(name); const t = norm(text); return kw.length > 0 && kw.every(w => t.includes(w)); };
 function cachedWebPhoto(p) {
   const c = webPhotoCache[p.id];
   return c && Date.now() - c.at < WEB_PHOTO_TTL && c.lat === p.lat ? c : null;
@@ -3153,8 +3163,7 @@ async function findWebPhoto(p) {
     const q = `[out:json][timeout:10];nwr(around:60,${p.lat},${p.lng})[name][~"^(amenity|tourism)$"~"."];out tags 15;`;
     const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
     const els = (await r.json()).elements || [];
-    const kw = keyWords(p.name);
-    const el = els.find(e => kw.some(w => norm(e.tags.name).includes(w))) || (els.length === 1 ? els[0] : null);
+    const el = els.find(e => nameMatches(p.name, e.tags.name) || norm(e.tags.name) === norm(p.name));
     const t = el?.tags || {};
     const file = (t.wikimedia_commons || '').match(/^File:(.+)$/i)?.[1]
       || (t.image || '').match(/commons\.wikimedia\.org\/wiki\/File:([^?#]+)/i)?.[1];
@@ -3166,14 +3175,75 @@ async function findWebPhoto(p) {
   } catch { failed = true; /* Overpass nedostupný – zkusíme Commons */ }
   // 2) Wikimedia Commons: fotky do 120 m, jejichž název obsahuje jméno hospody.
   try {
-    const kw = keyWords(p.name);
-    if (!kw.length) return null;
+    if (!keyWords(p.name).length) return null;
     const pages = await commonsInfo({ generator: 'geosearch', ggscoord: `${p.lat}|${p.lng}`, ggsradius: '120', ggsnamespace: '6', ggslimit: '30' });
-    const hit = pages.find(x => kw.some(w => norm(x.title).includes(w)));
+    const hit = pages.find(x => nameMatches(p.name, x.title));
     if (hit) return commonsPhoto(hit, 'Wikimedia Commons');
   } catch { failed = true; }
   return failed ? undefined : null;
 }
+/* ---------- Prohlídka: pár tipů, nenásilně ----------
+   Malá karta dole, nic neblokuje, mapa jde dál používat. Jde přeskočit jedním klepnutím,
+   ukáže se jen jednou (pak už jen z menu profilu). Na mobilu se objeví až po chvíli a malá. */
+const TOUR_KEY = 'zaplout-tour-v1';
+function tourSteps() {
+  const m = !isDesktop(), guest = isGuest();
+  return [
+    { icon: '🍺', t: 'Hospody kolem tebe', d: 'Klepni na hospodu na mapě nebo v seznamu – uvidíš, co čepují a za kolik.', el: m ? '[data-nav="list"]' : '#sheet .card' },
+    { icon: '⭐', t: 'Filtry a tvoje piva', d: 'Cena, typ podniku, kvízy nebo jen hospody s tvým pivem. Oblíbená piva si nastavíš v profilu.', el: '#filterBtn' },
+    ...(guest ? [] : [
+      { icon: '📅', t: 'Svolej partu', d: 'Založ akci „dnes jdeme na pivo“ nebo „hledáme lidi na kvíz“ a ostatní se přidají.', el: m ? '[data-nav="events"]' : '#evbar .evbar__in' },
+      { icon: '👥', t: 'Parta', d: 'Přátelé, kdo je online a zprávy. Hospodu pošleš kámošovi jedním klepnutím.', el: m ? '[data-nav="people"]' : '#dockPeople' },
+    ]),
+    { icon: '＋', t: 'Přidej hospodu', d: guest ? 'S účtem můžeš přidávat hospody, ceny a fotky.' : 'Chybí tu tvoje hospoda? Najdi ji podle jména a doplň ceny.', el: m ? '[data-nav="add"]' : '#addBtn' },
+  ];
+}
+function tourSeen() { try { return !!localStorage.getItem(TOUR_KEY); } catch { return true; } }
+function maybeStartTour() {
+  if (tourSeen() || state.tourTimer) return;
+  // Až se člověk rozkouká: na mobilu později, a nikdy přes otevřené okno.
+  state.tourTimer = setTimeout(function tryStart() {
+    if (document.querySelector('.modal.open') || document.body.classList.contains('placing') || state.openId) {
+      state.tourTimer = setTimeout(tryStart, 4000); return;
+    }
+    startTour();
+  }, isDesktop() ? 2500 : 6000);
+}
+function startTour(i = 0) {
+  state.tour = i;
+  let box = $('#tour');
+  if (!box) { box = document.createElement('aside'); box.id = 'tour'; box.className = 'tour'; box.setAttribute('aria-live', 'polite'); document.body.append(box); }
+  renderTour();
+}
+function renderTour() {
+  const steps = tourSteps(), i = state.tour, s = steps[i], box = $('#tour');
+  if (!s || !box) return endTour();
+  $$('.tour-hl').forEach(x => x.classList.remove('tour-hl'));
+  $(s.el)?.classList.add('tour-hl');
+  box.innerHTML = `<button class="tour__x" data-tour="skip" aria-label="Přeskočit prohlídku">✕</button>
+    <div class="tour__body"><span class="tour__icon">${s.icon}</span><div><b>${esc(s.t)}</b><p>${esc(s.d)}</p></div></div>
+    <div class="tour__foot">
+      <span class="tour__dots">${steps.map((_, k) => `<i${k === i ? ' class="on"' : ''}></i>`).join('')}</span>
+      <button class="linkbtn" data-tour="skip">Přeskočit</button>
+      <button class="btn btn--sm" data-tour="next">${i === steps.length - 1 ? 'Jdu na to 🍻' : 'Další'}</button>
+    </div>`;
+  box.classList.remove('out');
+}
+function endTour() {
+  try { localStorage.setItem(TOUR_KEY, '1'); } catch { /* nic */ }
+  clearTimeout(state.tourTimer);
+  $$('.tour-hl').forEach(x => x.classList.remove('tour-hl'));
+  const box = $('#tour');
+  if (box) { box.classList.add('out'); setTimeout(() => box.remove(), 250); }
+  state.tour = null;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-tour]');
+  if (!b) return;
+  if (b.dataset.tour === 'skip') return endTour();
+  if (b.dataset.tour === 'next') { state.tour++; state.tour >= tourSteps().length ? endTour() : renderTour(); }
+});
+
 /* ---------- Autorská práva a zdroje ---------- */
 function openLegal() {
   setPage('legal', () => openLegal());
@@ -3181,6 +3251,7 @@ function openLegal() {
     <h2 class="h-title">Autorská práva a zdroje</h2>
     <section>
       <h3>© 2026 truffyx (Jakub Hloušek)</h3>
+      <p><b>👑 Majitel a autor nápadu: truffyx (Jakub Hloušek)</b> – jediný vlastník Zaplout.</p>
       <p>Kód, design, logo „zaplout“ a texty aplikace jsou autorským dílem truffyx. Autorské právo vzniká samo okamžikem vytvoření díla, bez registrace (autorský zákon č.&nbsp;121/2000&nbsp;Sb.). Kód je na GitHubu veřejně k nahlédnutí, ale <b>není volně k použití</b> – kopírovat, upravovat nebo provozovat kopii jde jen se souhlasem autora.</p>
       <p><a href="https://github.com/jakub-hlousek/pivni-mapa/blob/main/LICENSE" target="_blank" rel="noopener">Celé licenční podmínky (LICENSE) ↗</a></p>
       <p class="fine">Název „Zaplout“ není registrovaná ochranná známka.</p>
@@ -3659,6 +3730,7 @@ function bindUi() {
   $('#shMore').onclick = () => doShare('more');
   $('#inviteBtn').onclick = () => openShare({ heading: 'Pozvat chábry', sub: 'Pošli kámošům odkaz na Zaplout', title: 'Zaplout', text: 'Chábři, máme vlastní pivní mapu 🍺 Kam dneska zaplujem?', url: location.origin + location.pathname });
   $('#chatsBtn').onclick = () => openSocial('chats');
+  $('#tourBtn').onclick = () => { closeProfileMenu(); setTimeout(() => startTour(0), 200); };
   $('#dockPeople').onclick = () => openSocial('friends');
   $('#dockEvents').onclick = () => openSocial('events');
   $('#bnav').onclick = ev => { const b = ev.target.closest('[data-nav]'); if (b) navGo(b.dataset.nav); };
