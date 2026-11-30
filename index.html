@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>Pivní mapa</title>
+  <title>Zaplout · pivní mapa od chábrů</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://*.firebaseapp.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://tiles.openfreemap.org https://photon.komoot.io https://cdn.jsdelivr.net https://www.gstatic.com https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; child-src 'self' blob:; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Pivní mapa">
+  <meta property="og:site_name" content="Zaplout">
   <meta property="og:url" content="https://jakub-hlousek.github.io/pivni-mapa/">
-  <meta property="og:title" content="Pivní mapa · Od chábrů, chábrům">
+  <meta property="og:title" content="Zaplout · Od chábrů, chábrům">
   <meta property="og:description" content="Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům. Kde to nalezneš, co čepují a HLAVNĚ za kolik.">
   <meta property="og:image" content="https://jakub-hlousek.github.io/pivni-mapa/og.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Pivní mapa: Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům.">
+  <meta property="og:image:alt" content="Zaplout: Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům.">
   <meta property="og:locale" content="cs_CZ">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Pivní mapa · Od chábrů, chábrům">
+  <meta name="twitter:title" content="Zaplout · Od chábrů, chábrům">
   <meta name="twitter:description" content="Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům. Kde to nalezneš, co čepují a HLAVNĚ za kolik.">
   <meta name="twitter:image" content="https://jakub-hlousek.github.io/pivni-mapa/og.png">
   <meta name="description" content="Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům. Kde to nalezneš, co čepují a HLAVNĚ za kolik.">
@@ -28,7 +28,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Pivní mapa">
+  <meta name="apple-mobile-web-app-title" content="Zaplout">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -38,10 +38,10 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
-  <link rel="stylesheet" href="styles.css?v=18">
+  <link rel="stylesheet" href="styles.css?v=19">
 </head>
 <body data-screen="loading">
-  <div class="splash" aria-hidden="true"><img src="icon.svg" alt="" width="84" height="84"><span>Pivní mapa</span></div>
+  <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="90"></div>
 
   <div id="map" aria-label="Mapa hospod"></div>
   <div class="crosshair" aria-hidden="true"><span></span></div>
@@ -50,7 +50,7 @@
   <header class="top">
     <div class="searchbar">
       <span class="brand" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="9" cy="10" r="5" fill="#E8A33D"/><circle cx="15.5" cy="14" r="4" fill="#2F9E6B"/><circle cx="14" cy="6.5" r="2.6" fill="#D9534F"/></svg>
+        <img src="icon.svg" alt="" width="28" height="28">
       </span>
       <input id="q" type="search" placeholder="Hledej hospodu nebo pivo" autocomplete="off" enterkeyhint="search" aria-label="Hledat hospodu nebo pivo">
       <button class="iconbtn clear" id="qClear" aria-label="Vymazat hledání" hidden>
@@ -80,7 +80,7 @@
         <button class="btn btn--ghost" id="activityBtn">Aktivita</button>
       </div>
       <button class="btn btn--ghost" id="adminBtn" hidden>👑 Správa webu</button>
-      <button class="btn btn--ghost" id="installBtn" hidden>Přidat Pivní mapu na plochu</button>
+      <button class="btn btn--ghost" id="installBtn" hidden>Přidat Zaplout na plochu</button>
       <button class="linkbtn" id="logoutBtn">Odhlásit se</button>
     </div>
   </header>
@@ -151,10 +151,7 @@
   <!-- Úvodní stránka: přihlášení / host -->
   <div class="gate landing" id="login">
     <div class="landing__inner">
-      <header class="landing__brand">
-        <div class="dots" aria-hidden="true"><i style="--c:#E8A33D"></i><i style="--c:#2F9E6B"></i><i style="--c:#D9534F"></i></div>
-        <span>Pivní mapa</span>
-      </header>
+      <header class="landing__brand"><img src="logo-tag.svg" alt="Zaplout" width="380" height="150"></header>
       <h1 class="landing__title">Nejbližší použitelná hospoda, kam zaplout.<br><em>Od chábrů, chábrům.</em></h1>
       <p class="lead">Kde to nalezneš, co čepují a <strong>HLAVNĚ za kolik</strong>. Každou hospodu prověřil někdo z našich profesionálních píčů. Žádná klasická recenze od joudů, co si daj jedno pivínko a myslej si, jaký jsou pivaři.</p>
 
@@ -193,7 +190,7 @@
 
   <div class="gate" id="onboard">
     <form class="gate__card" id="onboardForm">
-      <div class="dots" aria-hidden="true"><i style="--c:#E8A33D"></i><i style="--c:#2F9E6B"></i><i style="--c:#D9534F"></i></div>
+      <img src="logo-tag.svg" alt="Zaplout" width="170" height="67" style="margin-left:-6px">
       <h1 class="display display--sm">Ahoj! Jak ti říkají?</h1>
       <p class="lead">Přezdívka a barva se ukážou u hospod, které přidáš.</p>
       <label class="field"><span class="label">Přezdívka</span><input class="input" name="name" maxlength="24" required autocomplete="nickname"></label>
@@ -292,6 +289,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=21"></script>
+  <script type="module" src="app.js?v=22"></script>
 </body>
 </html>

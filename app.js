@@ -334,7 +334,7 @@ async function boot() {
     state.installPrompt = e;
     $('#installBtn').hidden = false;
   });
-  addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Pivní mapa je na ploše.'); });
+  addEventListener('appinstalled', () => { $('#installBtn').hidden = true; toast('Zaplout je na ploše. 🍺'); });
   addEventListener('store-error', e => fail(e.detail));
   addEventListener('online', () => toast('Zase online.'));
   addEventListener('offline', () => toast('Jsi offline. Mapa jede z uložených dat.'));
@@ -1660,7 +1660,7 @@ const ACHIEVEMENTS = [
   { icon: '⭐', name: 'Kritik', desc: 'Ohodnoť 5 hospod', test: s => s.rated >= 5 },
   { icon: '🍽️', name: 'Labužník', desc: 'Zapiš 3 jídla', test: s => s.foods >= 3 },
   { icon: '🏅', name: 'Zakladatel', desc: 'Položil základy mapy', test: (s, p) => !!p.founder, secret: true },
-  { icon: '👑', name: 'Majitel', desc: 'Spravuje Pivní mapu', test: (s, p) => p.role === 'owner', secret: true },
+  { icon: '👑', name: 'Majitel', desc: 'Spravuje Zaplout', test: (s, p) => p.role === 'owner', secret: true },
 ];
 
 // Bezpečná profilovka: jen zmenšený obrázek uložený u nás, nebo fotka z Google účtu.
@@ -2589,7 +2589,7 @@ function bindUi() {
           break;
         case 'share': {
           const url = location.origin + location.pathname + '#p=' + p.id;
-          if (navigator.share) await navigator.share({ title: p.name, text: `${p.name} na Pivní mapě`, url }).catch(() => {});
+          if (navigator.share) await navigator.share({ title: p.name, text: `${p.name}, zaplujem? 🍺`, url }).catch(() => {});
           else { await navigator.clipboard.writeText(url); toast('Odkaz zkopírován.'); }
           break;
         }

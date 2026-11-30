@@ -965,3 +965,10 @@ body.is-guest #meBtn { background: var(--surface-2); color: var(--ink-3); }
 .guestgate__icon { font-size: 44px; animation: pop .5s var(--spring) both; }
 .view__head .h-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 420px) { .view__head .h-title { font-size: 21px; } .view__tools { gap: 8px; } }
+
+/* Logo Zaplout */
+.splash img { border-radius: 0; box-shadow: none; width: min(228px, 60vw); height: auto; }
+.landing__brand img { width: min(260px, 70vw); height: auto; margin: 0 0 -6px -8px; animation: tag-in .7s var(--spring) both; transform-origin: 30% 60%; }
+@keyframes tag-in { from { opacity: 0; transform: rotate(-8deg) scale(.85); } }
+@media (prefers-reduced-motion: reduce) { .landing__brand img { animation: none; } }
+.brand img { display: block; border-radius: 8px; }

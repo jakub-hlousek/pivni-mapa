@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Pivní mapa",
-  "short_name": "Pivní mapa",
+  "name": "Zaplout · pivní mapa",
+  "short_name": "Zaplout",
   "description": "Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům. Kde to nalezneš, co čepují a HLAVNĚ za kolik.",
   "lang": "cs",
   "start_url": "./",
