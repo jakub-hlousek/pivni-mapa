@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex">
   <title>Import · Pivní mapa</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body data-screen="login">
   <section class="screen" id="login" style="display:grid;place-items:center">
@@ -18,8 +18,8 @@
     </div>
   </section>
   <script type="module">
-    import { createStore } from './store.js?v=3';
-    import { SIMON_PUBS } from './import-data.js?v=3';
+    import { createStore } from './store.js?v=4';
+    import { SIMON_PUBS, OLD_PRICES } from './import-data.js?v=4';
 
     const ADMIN = 'tohlejekuba@gmail.com';
     const msg = document.getElementById('msg');
@@ -44,21 +44,31 @@
         pubs = list;
         const have = new Set(list.map(p => p.name));
         const todo = SIMON_PUBS.filter(([name]) => !have.has(name));
-        if (!todo.length) {
-          msg.textContent = 'Hotovo. Všech ' + SIMON_PUBS.length + ' Šimonových hospod už je na mapě.';
+        const prices = OLD_PRICES
+          .map(([name, taps]) => [list.find(p => p.name === name), taps])
+          .filter(([p]) => p && !(p.taps || []).length);
+        if (!todo.length && !prices.length) {
+          msg.textContent = 'Hotovo. Všech ' + SIMON_PUBS.length + ' Šimonových hospod je na mapě i se staršími cenami.';
           go.hidden = true;
           return;
         }
-        msg.textContent = `Na mapu přibude ${todo.length} hospod od Šimona.`;
-        go.textContent = 'Importovat';
+        msg.textContent = [
+          todo.length ? `Na mapu přibude ${todo.length} hospod od Šimona.` : '',
+          prices.length ? `Doplním ceny z roku 2023 u ${prices.length} hospod.` : '',
+        ].filter(Boolean).join(' ');
+        go.textContent = todo.length ? 'Importovat' : 'Doplnit ceny';
         go.hidden = false;
-        go.onclick = () => run(user, todo);
+        go.onclick = () => run(user, todo, prices);
       });
     });
 
-    async function run(user, todo) {
+    async function run(user, todo, prices) {
       go.disabled = true;
       try {
+        for (const [pub, taps] of prices) {
+          msg.textContent = `Doplňuji ceny: ${pub.name}`;
+          await store.updatePub(pub.id, { taps: taps.map(t => ({ ...t, by: user.uid })) });
+        }
         await store.saveProfile('simon', { name: 'Šimon', color: '#A0522D', founder: true });
         const now = Date.now();
         let i = 0;

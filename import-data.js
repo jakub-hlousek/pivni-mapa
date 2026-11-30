@@ -56,3 +56,11 @@ export const SIMON_PUBS = [
   ['Žlutá pumpa', 'Bar', 50.07186, 14.436298, ''],
   ['Retro Bar', 'Bar', 50.064934, 14.430648, ''],
 ];
+
+// Starší ceny ze seminární práce J. Hrdličky (Čepovaná piva v Ústí nad Labem, duben 2023).
+const APR_2023 = Date.UTC(2023, 3, 30);
+export const OLD_PRICES = [
+  ['Pivovar Na Rychtě', [
+    { beer: 'Vlastní piva Na Rychtě (průměr)', size: 0.5, price: 53, at: APR_2023 },
+  ]],
+];

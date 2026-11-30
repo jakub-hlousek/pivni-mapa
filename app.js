@@ -1,10 +1,17 @@
-import { createStore, isDemo } from './store.js?v=3';
+import { createStore, isDemo } from './store.js?v=4';
 
 /* ---------- Nastavení ---------- */
 const TYPES = ['Hospoda', 'Pivnice', 'Craft bar', 'Restaurace', 'Bar'];
 const TAGS = ['Zahrádka', 'Jídlo', 'Kuřácká', 'Nekuřácká', 'Šipky', 'Sport v TV', 'Dlouho otevřeno'];
 const COLORS = ['#C8423B', '#2F6DB5', '#3C8A55', '#D98A1E', '#7B4FB0', '#1F7A80', '#A0522D', '#C2407F'];
 const SIZES = [0.5, 0.4, 0.3];
+// Našeptávač: běžná piva (v Ústí vede Březňák, pak Pilsner) + vše, co už je na mapě.
+const COMMON_BEERS = [
+  'Březňák světlý', 'Březňák 11°', 'Březňák ležák 12°', 'Pilsner Urquell 12°', 'Gambrinus 10°', 'Gambrinus 11°',
+  'Zlatopramen 11°', 'Krušovice 10°', 'Krušovice 12°', 'Kozel 11°', 'Kozel tmavý', 'Radegast 12°',
+  'Bernard 11°', 'Bernard 12°', 'Starobrno 10°', 'Budvar 12°', 'Staropramen 11°', 'Hoegaarden', 'Birell',
+];
+const STALE_DAYS = 180;
 const PRICE_LEVELS = { cheap: 50, mid: 70 }; // Kč za přepočtený půllitr: do 50 = $, do 70 = $$, víc = $$$
 const DEFAULT_VIEW = [50.6600, 14.0400]; // Ústí nad Labem
 const ADMIN_EMAIL = 'tohlejekuba@gmail.com';
@@ -252,7 +259,7 @@ function renderAvatar() {
 }
 
 function renderBeerSuggestions() {
-  const beers = [...new Set(state.pubs.flatMap(p => (p.taps || []).map(t => t.beer)))].sort((a, b) => a.localeCompare(b, 'cs'));
+  const beers = [...new Set([...COMMON_BEERS, ...state.pubs.flatMap(p => (p.taps || []).map(t => t.beer))])].sort((a, b) => a.localeCompare(b, 'cs'));
   $('#beers').innerHTML = beers.map(b => `<option value="${esc(b)}">`).join('');
 }
 
@@ -299,7 +306,7 @@ function renderDetail() {
     <div class="section">
       <h4 class="label">Na čepu</h4>
       ${taps.length
-        ? `<div class="taps">${taps.map(t => `<div class="tap"><span class="tap__beer">${esc(t.beer)}</span><span class="tap__size">${fmtSize(t.size)}</span><span class="tap__price">${Math.round(t.price)} Kč</span></div>`).join('')}</div>`
+        ? `<div class="taps">${taps.map(t => `<div class="tap"><span class="tap__beer">${esc(t.beer)}</span><span class="tap__size">${fmtSize(t.size)}${t.at && Date.now() - t.at > STALE_DAYS * 86400000 ? ` · <span title="Cena z roku ${new Date(t.at).getFullYear()} – stojí za ověření">${new Date(t.at).getFullYear()}</span>` : ''}</span><span class="tap__price">${Math.round(t.price)} Kč</span></div>`).join('')}</div>`
         : `<p class="fine">Zatím nikdo nezapsal, co tu čepují.</p>`}
       <p class="fine">Ověřeno ${ago(p.verifiedAt || p.createdAt)} · <span class="dot" style="--c:${safeColor(state.profiles[verifier]?.color)}"></span>${esc(nameOf(verifier))}</p>
     </div>
