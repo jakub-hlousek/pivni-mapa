@@ -17,10 +17,12 @@ Ozvi se nejdřív autorovi. Rádi se domluvíme (viz bod 7).
   • databáze aplikace jako celek – její struktura a obsah, který byl
     se značným úsilím shromážděn a ověřen (hospody, ceny, hodnocení).
 
-Dílo je chráněno autorským zákonem č. 121/2000 Sb.; databáze navíc zvláštním
-právem pořizovatele databáze (§ 88 a násl. téhož zákona). Ochrana vzniká
-sama, bez registrace. Název „Zaplout“ zatím není registrovaná ochranná známka;
-autor jej užívá jako označení své služby a vyhrazuje si právo ji zapsat.
+Dílo je chráněno autorským zákonem č. 121/2000 Sb. (počítačový program jako
+dílo podle § 2 odst. 2 a § 65 a násl.), databáze navíc zvláštním právem
+pořizovatele databáze (§ 88 a násl.). Ochrana vzniká sama okamžikem vytvoření,
+bez registrace (§ 9 odst. 1). Přehled všech předpisů je v bodě 8.
+Název „Zaplout“ zatím není registrovaná ochranná známka; autor jej užívá jako
+označení své služby a vyhrazuje si právo ji zapsat.
 
 -------------------------------------------------------------------------
 2. CO SMÍŠ I BEZ PTANÍ
@@ -41,7 +43,8 @@ autor jej užívá jako označení své služby a vyhrazuje si právo ji zapsat.
     se Zaplout, a používat název „Zaplout“ pro jinou službu,
   • hromadně stahovat obsah databáze (scraping, roboti, kopírování přes
     rozhraní Firebase) nebo jej dál šířit či prodávat,
-  • používat dílo nebo databázi k trénování modelů umělé inteligence,
+  • používat dílo nebo databázi k trénování modelů umělé inteligence nebo
+    k jinému automatizovanému vytěžování textů a dat (viz výhrada v bodě 8),
   • obcházet zabezpečení, pravidla databáze nebo omezení aplikace.
 
 Fork na GitHubu, který vznikne jen tlačítkem a nebude se provozovat ani šířit,
@@ -87,6 +90,49 @@ domluvit férová spolupráce nebo licence.
   Kontakt: github.com/jakub-hlousek (zpráva nebo issue v repozitáři)
   Do zprávy napiš: kdo jsi, co chceš udělat a pro koho.
 
+-------------------------------------------------------------------------
+8. PRÁVNÍ RÁMEC
+-------------------------------------------------------------------------
+Česká republika
+  • zákon č. 121/2000 Sb., autorský zákon – zejména § 2 (dílo, počítačový
+    program), § 9 (vznik práva bez registrace), § 12 a násl. (výlučné právo
+    dílo užít), § 39c (vytěžování textů a dat a výhrada autora), § 40 a násl.
+    (ochrana práva, náhrada škody, bezdůvodné obohacení), § 65 a násl.
+    (počítačové programy), § 88 až 94 (zvláštní právo pořizovatele databáze),
+  • zákon č. 89/2012 Sb., občanský zákoník – § 2358 a násl. (licenční
+    smlouva; autor ji uzavírá jen písemně), § 2976 a násl.
+    (nekalá soutěž – vyvolání nebezpečí záměny, parazitování na pověsti),
+  • zákon č. 441/2003 Sb., o ochranných známkách – pro případný zápis názvu
+    a loga,
+  • zákon č. 40/2009 Sb., trestní zákoník – § 270 (porušení autorského práva).
+
+Evropská unie
+  • směrnice 2009/24/ES o právní ochraně počítačových programů,
+  • směrnice 96/9/ES o právní ochraně databází,
+  • směrnice 2001/29/ES (InfoSoc) o autorském právu v informační společnosti,
+  • směrnice (EU) 2019/790 o autorském právu na jednotném digitálním trhu –
+    čl. 4 (vytěžování textů a dat a výhrada nositele práv),
+  • směrnice 2004/48/ES o vymáhání práv duševního vlastnictví,
+  • nařízení (EU) 2024/1689 (AI Act) – čl. 53 odst. 1 písm. c) ukládá
+    poskytovatelům obecných modelů AI respektovat výhrady podle čl. 4
+    směrnice 2019/790.
+
+Mezinárodní smlouvy
+  • Bernská úmluva o ochraně literárních a uměleckých děl (ochrana bez
+    formalit ve všech smluvních státech),
+  • Dohoda TRIPS (WTO) – čl. 10 (počítačové programy a kompilace dat),
+  • Smlouva WIPO o právu autorském (WCT).
+
+VÝHRADA PROTI VYTĚŽOVÁNÍ TEXTŮ A DAT (TDM OPT-OUT)
+Autor si podle § 39c odst. 2 autorského zákona a čl. 4 odst. 3 směrnice
+(EU) 2019/790 výslovně vyhrazuje užití díla a databáze Zaplout pro účely
+automatizované analýzy textů nebo dat, včetně trénování modelů umělé
+inteligence. Výhrada je vyjádřena i strojově čitelně v kódu stránky
+(meta „tdm-reservation“ a „robots: noai“). Vytěžování je bez souhlasu
+autora zakázáno.
+
+Uvedené předpisy jsou orientační přehled, ne vyčerpávající právní rozbor.
+
 =========================================================================
 
 ZAPLOUT — LICENCE (ENGLISH SUMMARY)
@@ -95,7 +141,15 @@ Copyright (c) 2026 truffyx (Jakub Hloušek). All rights reserved.
 Zaplout was created and is owned by truffyx (Jakub Hloušek). The source code,
 design, user interface, logo, graphics, texts and the app's database are
 protected by Czech copyright law (Act No. 121/2000 Coll.), including the
-sui generis database right. The source is public for viewing only.
+sui generis database right, by EU law (Directives 2009/24/EC, 96/9/EC,
+2001/29/EC, (EU) 2019/790 and 2004/48/EC) and internationally by the Berne
+Convention, TRIPS and the WIPO Copyright Treaty. The source is public for
+viewing only.
+
+TDM opt-out: under Art. 4(3) of Directive (EU) 2019/790 and § 39c(2) of the
+Czech Copyright Act, the author expressly reserves the use of this work and
+database for text and data mining, including AI training. The reservation is
+also expressed in machine-readable form in the page markup.
 
 Allowed without asking: using the app, reading the code for personal
 learning, sharing links and screenshots with credit, reporting issues.

@@ -3256,6 +3256,15 @@ function openLegal() {
       <p><a href="https://github.com/jakub-hlousek/pivni-mapa/blob/main/LICENSE" target="_blank" rel="noopener">Celé licenční podmínky (LICENSE) ↗</a></p>
       <p class="fine">Název „Zaplout“ není registrovaná ochranná známka.</p>
     </section>
+    <section>
+      <h3>⚖️ Právní rámec</h3>
+      <ul>
+        <li><b>Česko:</b> autorský zákon č.&nbsp;121/2000&nbsp;Sb. (dílo a počítačový program, databáze § 88–94, vytěžování dat § 39c), občanský zákoník č.&nbsp;89/2012&nbsp;Sb. (licenční smlouva, nekalá soutěž), trestní zákoník § 270</li>
+        <li><b>EU:</b> směrnice 2009/24/ES (programy), 96/9/ES (databáze), 2001/29/ES, (EU) 2019/790 (digitální jednotný trh), 2004/48/ES (vymáhání práv), nařízení o AI (EU) 2024/1689</li>
+        <li><b>Svět:</b> Bernská úmluva, dohoda TRIPS, smlouva WIPO o právu autorském</li>
+      </ul>
+      <p><b>Automatické vytěžování textů a dat z této stránky ve smyslu čl. 4 směrnice (EU) 2019/790 a § 39c autorského zákona, včetně trénování umělé inteligence, je bez souhlasu truffyx zakázáno.</b></p>
+    </section>
     <section class="legal__collab">
       <h3>🤝 Chceš spolupracovat?</h3>
       <p>Zaplout pro vaši partu nebo město, propojení s hospodou, pivovarem nebo akcí, nápad na funkci, pomoc s designem či vývojem – ozvi se. Než cokoli zkopíruješ nebo postavíš podobného, napiš. Většinou se dá domluvit férová spolupráce.</p>
