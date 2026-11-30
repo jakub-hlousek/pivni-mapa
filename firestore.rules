@@ -44,11 +44,12 @@ service cloud.firestore {
         && request.resource.data.lng is number
         && request.resource.data.taps is list
         && request.resource.data.taps.size() <= 30;
-      // Ceny a nabídku může doplnit kdokoli z party, autora ani polohu ale nezmění.
+      // Ceny a nabídku může doplnit kdokoli z party. Polohu mění jen autor nebo správce.
       allow update: if member()
         && request.resource.data.addedBy == resource.data.addedBy
-        && (admin() || (request.resource.data.lat == resource.data.lat
-                        && request.resource.data.lng == resource.data.lng))
+        && (admin() || resource.data.addedBy == request.auth.uid
+            || (request.resource.data.lat == resource.data.lat
+                && request.resource.data.lng == resource.data.lng))
         && (request.resource.data.verifiedBy == resource.data.verifiedBy
             || request.resource.data.verifiedBy == request.auth.uid)
         && okText(request.resource.data.name, 60)

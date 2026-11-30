@@ -1,39 +1,61 @@
-import { createStore, isDemo } from './store.js?v=4';
+import { createStore, isDemo } from './store.js?v=5';
 
-/* ---------- Nastavení ---------- */
+/* =========================================================
+   Nastavení
+   ========================================================= */
+const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+const START = { center: [14.035, 50.662], zoom: 13.4 }; // Ústí nad Labem
+const ADMIN_EMAIL = 'tohlejekuba@gmail.com';
+
 const TYPES = ['Hospoda', 'Pivnice', 'Craft bar', 'Restaurace', 'Bar'];
 const TAGS = ['Zahrádka', 'Jídlo', 'Kuřácká', 'Nekuřácká', 'Šipky', 'Sport v TV', 'Dlouho otevřeno'];
+const FILTER_TAGS = ['Zahrádka', 'Jídlo', 'Nekuřácká'];
 const COLORS = ['#C8423B', '#2F6DB5', '#3C8A55', '#D98A1E', '#7B4FB0', '#1F7A80', '#A0522D', '#C2407F'];
 const SIZES = [0.5, 0.4, 0.3];
-// Našeptávač: běžná piva (v Ústí vede Březňák, pak Pilsner) + vše, co už je na mapě.
+const PRICE = { cheap: 50, mid: 70 }; // Kč za přepočtený půllitr
+const LEVELS = [
+  { n: 1, label: 'do 50 Kč', color: '#2F9E6B' },
+  { n: 2, label: '50–70 Kč', color: '#E8A33D' },
+  { n: 3, label: 'přes 70 Kč', color: '#D9534F' },
+];
+const NO_PRICE_COLOR = '#9A97A0';
+const STALE_DAYS = 180;
+// Našeptávač: v Ústí vede Březňák, pak Pilsner (seminárka J. Hrdličky, 2023).
 const COMMON_BEERS = [
   'Březňák světlý', 'Březňák 11°', 'Březňák ležák 12°', 'Pilsner Urquell 12°', 'Gambrinus 10°', 'Gambrinus 11°',
   'Zlatopramen 11°', 'Krušovice 10°', 'Krušovice 12°', 'Kozel 11°', 'Kozel tmavý', 'Radegast 12°',
   'Bernard 11°', 'Bernard 12°', 'Starobrno 10°', 'Budvar 12°', 'Staropramen 11°', 'Hoegaarden', 'Birell',
 ];
-const STALE_DAYS = 180;
-const PRICE_LEVELS = { cheap: 50, mid: 70 }; // Kč za přepočtený půllitr: do 50 = $, do 70 = $$, víc = $$$
-const DEFAULT_VIEW = [50.6600, 14.0400]; // Ústí nad Labem
-const ADMIN_EMAIL = 'tohlejekuba@gmail.com';
 
-/* ---------- Stav ---------- */
+/* =========================================================
+   Stav
+   ========================================================= */
 const state = {
-  user: null, profile: null, profiles: {}, pubs: [], food: [],
-  pos: null, filters: { level: null, type: null, q: '' },
-  mapMode: 'people', openId: null, unsubFood: null, editing: null, started: false,
+  user: null, profile: null, profiles: {}, pubs: null, food: [],
+  pos: null, filters: { level: null, type: null, tags: new Set(), q: '' },
+  mapMode: 'names', openId: null, hoverId: null, unsubFood: null, editing: null,
+  placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
-let store, map, meMarker;
-const markers = new Map();
+let store, map, meMarker, peek;
 
-/* ---------- Pomocníci ---------- */
+/* =========================================================
+   Pomocníci
+   ========================================================= */
 const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const safeColor = c => (COLORS.includes(c) ? c : '#1E1B18');
+const safeColor = c => (COLORS.includes(c) ? c : '#17161B');
 const initial = name => (name || '?').trim().charAt(0).toUpperCase() || '?';
-const nameOf = uid => state.profiles[uid]?.name || 'někdo';
+const profileOf = uid => state.profiles[uid] || {};
+const nameOf = uid => profileOf(uid).name || 'někdo';
 const plural = (n, one, few, many) => (n === 1 ? one : n >= 2 && n <= 4 ? few : many);
 const fmtSize = s => String(s).replace('.', ',') + ' l';
-const fmtDate = ts => (ts ? new Date(ts).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' }) : '');
+const fmtDate = ts => (ts ? new Date(ts).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+const isDesktop = () => matchMedia('(min-width: 900px)').matches;
+const canHover = () => matchMedia('(hover: hover)').matches;
+const isAdmin = () => state.user?.email === ADMIN_EMAIL;
+const norm = s => String(s || '').toLocaleLowerCase('cs').normalize('NFD').replace(/[̀-ͯ]/g, '');
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 const halfLitre = t => (t.price / t.size) * 0.5;
 function cheapest(p) {
@@ -43,9 +65,14 @@ function cheapest(p) {
 function priceLevel(p) {
   const c = cheapest(p);
   if (c == null) return 0;
-  return c <= PRICE_LEVELS.cheap ? 1 : c <= PRICE_LEVELS.mid ? 2 : 3;
+  return c <= PRICE.cheap ? 1 : c <= PRICE.mid ? 2 : 3;
 }
-const lvlHtml = n => (n ? `<span class="lvl" title="Cenová hladina">${'$'.repeat(n)}<i>${'$'.repeat(3 - n)}</i></span>` : '');
+const levelColor = n => LEVELS[n - 1]?.color || NO_PRICE_COLOR;
+function priceHtml(p) {
+  const n = priceLevel(p);
+  if (!n) return '';
+  return `<span class="price" style="--p:${levelColor(n)}" title="Nejlevnější půllitr">${Math.round(cheapest(p))} Kč</span>`;
+}
 
 function distance(a, b) {
   const R = 6371e3, rad = x => (x * Math.PI) / 180;
@@ -56,6 +83,10 @@ function distance(a, b) {
 function fmtDist(m) {
   if (m < 1000) return Math.max(10, Math.round(m / 10) * 10) + ' m';
   return (m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',') + ' km';
+}
+function walk(m) {
+  const min = Math.round(m / 80);
+  return m < 2500 ? `${Math.max(1, min)} min pěšky` : '';
 }
 function ago(ts) {
   if (!ts) return '';
@@ -68,6 +99,11 @@ function ago(ts) {
   if (m < 12) return m === 1 ? 'před měsícem' : `před ${m} měsíci`;
   return 'před více než rokem';
 }
+function refPoint() {
+  if (state.pos) return state.pos;
+  const c = map?.getCenter();
+  return c ? { lat: c.lat, lng: c.lng } : { lat: START.center[1], lng: START.center[0] };
+}
 
 let toastTimer;
 function toast(msg) {
@@ -75,20 +111,37 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
 }
 function fail(err) {
   console.error(err);
-  toast('Něco se nepovedlo' + (err?.code ? ` (${err.code})` : '') + '. Zkus to znovu.');
+  const code = err?.code || '';
+  const text = code === 'permission-denied' ? 'Na tohle nemáš oprávnění.'
+    : code === 'unavailable' ? 'Jsi offline. Zkus to za chvíli.'
+    : 'Něco se nepovedlo. Zkus to znovu.';
+  toast(text);
 }
 
-/* ---------- Start ---------- */
+const ICON = {
+  route: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+};
+
+/* =========================================================
+   Start
+   ========================================================= */
 async function boot() {
   if (isDemo) document.body.classList.add('is-demo');
-  initMap();
+  const m = location.hash.match(/^#p=([\w-]+)/);
+  if (m) state.pendingDeepLink = m[1];
+
   renderChips();
   bindUi();
-  locate();
+  initSheet();
+  initMap();
+  locate(false);
 
   try {
     store = await createStore();
@@ -96,7 +149,7 @@ async function boot() {
     fail(err);
     return;
   }
-  if (isDemo) $('#loginBtn').textContent = 'Vyzkoušet ukázku';
+  if (isDemo) $('#loginBtn span').textContent = 'Vyzkoušet ukázku';
 
   store.onUser(async user => {
     state.user = user;
@@ -109,13 +162,13 @@ async function boot() {
       return;
     }
     if (state.profile) enterApp();
-    else openProfile(true);
+    else openOnboarding(user);
   });
 }
 
 function show(screen) {
   document.body.dataset.screen = screen;
-  if (screen === 'app') requestAnimationFrame(() => map.invalidateSize());
+  if (screen === 'app') requestAnimationFrame(() => { map?.resize(); updateSheetVis(); });
 }
 
 function enterApp() {
@@ -123,133 +176,252 @@ function enterApp() {
   renderAvatar();
   if (state.started) return;
   state.started = true;
+  renderList();
   store.onProfiles(p => { state.profiles = p; render(); if (state.openId) renderDetail(); }, fail);
-  store.onPubs(list => { state.pubs = list; render(); if (state.openId) renderDetail(); }, fail);
+  store.onPubs(list => {
+    state.pubs = list;
+    render();
+    if (state.openId) renderDetail();
+    if (state.pendingDeepLink && list.some(p => p.id === state.pendingDeepLink)) {
+      openDetail(state.pendingDeepLink, { push: false });
+      state.pendingDeepLink = null;
+    }
+  }, fail);
 }
 
-/* ---------- Mapa ---------- */
+/* =========================================================
+   Mapa (MapLibre + OpenFreeMap)
+   ========================================================= */
 function initMap() {
-  map = L.map('map', { zoomControl: false }).setView(DEFAULT_VIEW, 14);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-  }).addTo(map);
-  map.on('moveend', () => { if (!state.pos) renderList(); });
+  map = new maplibregl.Map({
+    container: 'map', style: MAP_STYLE, ...START,
+    attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false,
+    fadeDuration: 150,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+
+  map.on('load', () => {
+    // Méně šumu: schovat obecné body zájmu, ať vynikají naše hospody.
+    for (const id of ['poi_r1', 'poi_r7', 'poi_r20']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+
+    map.addSource('pubs', { type: 'geojson', data: featureCollection([]), promoteId: 'id' });
+    const hover = ['boolean', ['feature-state', 'hover'], false];
+    const active = ['boolean', ['feature-state', 'active'], false];
+    map.addLayer({
+      id: 'pubs-halo', type: 'circle', source: 'pubs',
+      paint: {
+        'circle-color': ['get', 'color'], 'circle-opacity': 0.22,
+        'circle-radius': ['case', active, 20, hover, 14, 0],
+        'circle-radius-transition': { duration: 250 },
+      },
+    });
+    map.addLayer({
+      id: 'pubs-dot', type: 'circle', source: 'pubs',
+      paint: {
+        'circle-color': ['get', 'color'],
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 15, 2.5],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'],
+          10, ['case', active, 7, hover, 6, 4],
+          14, ['case', active, 11, hover, 9.5, 7.5],
+          17, ['case', active, 13, hover, 12, 9.5]],
+      },
+    });
+    map.addLayer({
+      id: 'pubs-label', type: 'symbol', source: 'pubs', minzoom: 11.5,
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 12, 11, 16, 13.5],
+        'text-variable-anchor': ['top', 'bottom', 'right', 'left'],
+        'text-radial-offset': 0.95,
+        'text-justify': 'auto',
+        'text-max-width': 9,
+        'symbol-sort-key': ['get', 'rank'],
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': '#17161B',
+        'text-halo-color': 'rgba(255,255,255,0.95)',
+        'text-halo-width': 1.8,
+      },
+    });
+
+    state.mapReady = true;
+    renderMap(visiblePubs());
+
+    map.on('mousemove', e => {
+      const f = map.queryRenderedFeatures(e.point, { layers: ['pubs-dot', 'pubs-label'] })[0];
+      setHover(f?.properties.id || null);
+    });
+    map.on('mouseout', () => setHover(null));
+    map.on('click', e => {
+      const f = map.queryRenderedFeatures(e.point, { layers: ['pubs-dot', 'pubs-label'] })[0];
+      if (f) openDetail(f.properties.id);
+      else if (state.openId && !isDesktop()) setSnap('peek');
+    });
+  });
+
+  const relist = debounce(() => { if (!state.pos && state.pubs) renderList(); }, 200);
+  map.on('movestart', () => document.body.classList.add('map-moving'));
+  map.on('moveend', () => { document.body.classList.remove('map-moving'); relist(); });
+  map.on('error', e => console.warn('Mapa:', e?.error?.message || e));
 }
 
-function locate(recenter = false) {
-  if (!navigator.geolocation) { toast('Tenhle prohlížeč neumí zjistit polohu.'); return; }
-  navigator.geolocation.getCurrentPosition(onPosition(recenter || !isDemo), () => {
-    toast('Bez polohy řadím hospody od středu mapy.');
-  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+const featureCollection = features => ({ type: 'FeatureCollection', features });
+
+function renderMap(list) {
+  if (!state.mapReady) return;
+  const features = list.map((p, i) => {
+    const c = cheapest(p);
+    const label = state.mapMode === 'price' && c != null ? `${p.name}\n${Math.round(c)} Kč` : p.name;
+    return {
+      type: 'Feature', id: p.id,
+      geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+      properties: { id: p.id, label, color: levelColor(priceLevel(p)), rank: i },
+    };
+  });
+  map.getSource('pubs')?.setData(featureCollection(features));
+  if (state.openId) map.setFeatureState({ source: 'pubs', id: state.openId }, { active: true });
+}
+
+function setHover(id) {
+  if (state.hoverId === id) return;
+  if (state.hoverId && state.mapReady) map.setFeatureState({ source: 'pubs', id: state.hoverId }, { hover: false });
+  $$('.card.is-hover').forEach(c => c.classList.remove('is-hover'));
+  state.hoverId = id;
+  if (map) map.getCanvas().style.cursor = id ? 'pointer' : '';
+  peek?.remove();
+  peek = null;
+  if (!id) return;
+  if (state.mapReady) map.setFeatureState({ source: 'pubs', id }, { hover: true });
+  $(`.card[data-id="${CSS.escape(id)}"]`)?.classList.add('is-hover');
+  const p = pubById(id);
+  if (!p || !canHover() || state.openId === id) return;
+  peek = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 16, className: 'peek', maxWidth: '280px' })
+    .setLngLat([p.lng, p.lat]).setHTML(peekHtml(p)).addTo(map);
+}
+
+function peekHtml(p) {
+  const d = distance(refPoint(), p);
+  const taps = (p.taps || []).slice(0, 3);
+  return `<div class="peek__name">${esc(p.name)}</div>
+    <div class="peek__meta">${esc(p.type)}${priceHtml(p) ? ' · ' + priceHtml(p) : ''} · ${fmtDist(d)}</div>
+    ${taps.length ? `<div class="peek__taps">${taps.map(t => `${esc(t.beer)} <span>${Math.round(t.price)} Kč</span>`).join('<br>')}</div>` : ''}
+    <div class="peek__hint">Klikni pro detail</div>`;
+}
+
+function mapPadding() {
+  if (isDesktop()) return { left: 410 + 48, top: 40, right: 80, bottom: 40 };
+  const vis = parseFloat(document.body.style.getPropertyValue('--sheet-vis')) || innerHeight * 0.5;
+  return { top: 140, bottom: Math.min(vis, innerHeight * 0.6) + 10, left: 20, right: 20 };
+}
+
+/* ---------- Poloha ---------- */
+function locate(userAsked) {
+  if (!navigator.geolocation) { if (userAsked) toast('Tenhle prohlížeč neumí zjistit polohu.'); return; }
+  const opts = { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 };
+  let recenter = userAsked;
+  const onFix = p => {
+    state.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+    $('#locBtn').classList.add('is-live');
+    if (!meMarker) {
+      const el = document.createElement('div');
+      el.className = 'me-dot';
+      meMarker = new maplibregl.Marker({ element: el }).setLngLat([state.pos.lng, state.pos.lat]).addTo(map);
+    } else {
+      meMarker.setLngLat([state.pos.lng, state.pos.lat]);
+    }
+    if ((state.firstFix && !state.pendingDeepLink && !state.openId && !isDemo) || recenter) {
+      map.easeTo({ center: [state.pos.lng, state.pos.lat], zoom: Math.max(map.getZoom(), 15), padding: mapPadding(), duration: 900 });
+    }
+    state.firstFix = false;
+    recenter = false;
+    if (state.pubs) renderList();
+  };
+  const onErr = () => { if (userAsked) toast('Polohu se nepodařilo zjistit. Povol ji v prohlížeči.'); };
+  navigator.geolocation.getCurrentPosition(onFix, onErr, opts);
   if (!locate.watching) {
     locate.watching = true;
-    navigator.geolocation.watchPosition(onPosition(false), () => {}, { enableHighAccuracy: true, maximumAge: 30000 });
-  }
-}
-function onPosition(recenter) {
-  return p => {
-    state.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
-    const ll = [state.pos.lat, state.pos.lng];
-    if (!meMarker) {
-      meMarker = L.marker(ll, {
-        icon: L.divIcon({ className: 'me', html: '<span></span>', iconSize: [18, 18] }),
-        interactive: false, keyboard: false, zIndexOffset: -1000,
-      }).addTo(map);
-    } else {
-      meMarker.setLatLng(ll);
-    }
-    if (recenter) map.setView(ll, Math.max(map.getZoom(), 15));
-    renderList();
-  };
-}
-
-const pinIcon = html => L.divIcon({ className: 'pin-wrap', html, iconSize: [0, 0] });
-function pinHtml(p) {
-  const color = safeColor(state.profiles[p.addedBy]?.color);
-  if (state.mapMode === 'price') {
-    const c = cheapest(p);
-    return `<div class="pin" style="--c:${color}">${c == null ? '?' : Math.round(c)}</div>`;
-  }
-  return `<div class="pin" style="--c:${color}">${esc(initial(nameOf(p.addedBy)))}</div>`;
-}
-function renderMarkers(list) {
-  const ids = new Set(list.map(p => p.id));
-  for (const [id, m] of markers) {
-    if (!ids.has(id)) { m.remove(); markers.delete(id); }
-  }
-  for (const p of list) {
-    const html = pinHtml(p);
-    let m = markers.get(p.id);
-    if (!m) {
-      m = L.marker([p.lat, p.lng], { icon: pinIcon(html), title: p.name, riseOnHover: true })
-        .addTo(map)
-        .on('click', () => openDetail(p.id));
-      m._html = html;
-      markers.set(p.id, m);
-    } else {
-      m.setLatLng([p.lat, p.lng]);
-      if (m._html !== html) { m.setIcon(pinIcon(html)); m._html = html; }
-    }
-    m.getElement()?.classList.toggle('is-active', p.id === state.openId);
+    navigator.geolocation.watchPosition(onFix, () => {}, opts);
   }
 }
 
-/* ---------- Seznam ---------- */
+/* =========================================================
+   Seznam
+   ========================================================= */
+const pubById = id => state.pubs?.find(p => p.id === id);
+
 function visiblePubs() {
-  const ref = state.pos || map.getCenter();
-  const { level, type, q } = state.filters;
-  const query = q.trim().toLocaleLowerCase('cs');
+  if (!state.pubs) return [];
+  const ref = refPoint();
+  const { level, type, tags, q } = state.filters;
+  const query = norm(q.trim());
   return state.pubs
-    .map(p => ({ ...p, _d: distance(ref, p), _lvl: priceLevel(p) }))
-    .filter(p => !level || p._lvl === level)
+    .map(p => ({ ...p, _d: distance(ref, p) }))
+    .filter(p => !level || priceLevel(p) === level)
     .filter(p => !type || p.type === type)
+    .filter(p => [...tags].every(t => (p.tags || []).includes(t)))
     .filter(p => !query
-      || p.name.toLocaleLowerCase('cs').includes(query)
-      || (p.taps || []).some(t => t.beer.toLocaleLowerCase('cs').includes(query)))
+      || norm(p.name).includes(query)
+      || (p.taps || []).some(t => norm(t.beer).includes(query)))
     .sort((a, b) => a._d - b._d);
 }
 
 function render() {
   const list = visiblePubs();
-  renderMarkers(list);
+  renderMap(list);
   renderList(list);
   renderAvatar();
   renderBeerSuggestions();
 }
 
-function renderList(list = visiblePubs()) {
+function renderList(list) {
+  const el = $('#list');
+  if (!state.pubs) {
+    el.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+    $('#count').textContent = '';
+    return;
+  }
+  list ||= visiblePubs();
   const n = list.length;
-  $('#count').textContent = state.pubs.length
-    ? `${n} ${plural(n, 'hospoda', 'hospody', 'hospod')} · ${state.pos ? 'od nejbližší' : 'od středu mapy'}`
-    : '';
+  const filtered = state.filters.q || state.filters.level || state.filters.type || state.filters.tags.size;
+  $('#listTitle').textContent = filtered ? 'Výsledky' : state.pos ? 'Nejblíž k tobě' : 'Hospody na mapě';
+  $('#count').textContent = state.pubs.length ? `${n} ${plural(n, 'hospoda', 'hospody', 'hospod')}` : '';
+
   if (!state.pubs.length) {
-    $('#list').innerHTML = `<div class="empty"><strong>Mapa je zatím prázdná</strong>Přidej první hospodu, kterou parta zná.</div>`;
+    el.innerHTML = '<div class="empty"><strong>Mapa je zatím prázdná</strong>Přidej první hospodu, kterou parta zná.</div>';
     return;
   }
   if (!n) {
-    $('#list').innerHTML = `<div class="empty"><strong>Nic takového</strong>Zkus povolit filtry nebo hledat jinak.</div>`;
+    el.innerHTML = '<div class="empty"><strong>Nic takového</strong>Zkus jiné hledání nebo vypni filtry.</div>';
     return;
   }
-  $('#list').innerHTML = list.map((p, i) => cardHtml(p, i)).join('');
+  // Animovat jen při první várce, ne při každém pohnutí mapou.
+  const animate = !renderList.done;
+  renderList.done = true;
+  el.innerHTML = list.slice(0, 80).map((p, i) => cardHtml(p, animate ? i : -1)).join('');
 }
 
 function cardHtml(p, i) {
   const taps = (p.taps || []).slice(0, 3).map(t => esc(t.beer)).join(' · ');
-  const meta = [esc(p.type), p.tags?.length ? esc(p.tags.slice(0, 2).join(', ').toLocaleLowerCase('cs')) : ''].filter(Boolean).join(' · ');
-  return `<button class="card${p.id === state.openId ? ' is-active' : ''}" data-id="${esc(p.id)}">
-    <div class="card__top"><h3>${esc(p.name)}</h3><span class="card__dist">${fmtDist(p._d)}</span></div>
-    <div class="card__meta">${meta}${p._lvl ? ' · ' + lvlHtml(p._lvl) : ''}</div>
-    ${taps ? `<div class="card__taps">${taps}</div>` : ''}
-    <div class="card__by"><span class="dot" style="--c:${safeColor(state.profiles[p.addedBy]?.color)}"></span>${esc(nameOf(p.addedBy))} · ověřeno ${ago(p.verifiedAt || p.createdAt)}</div>
+  const tags = (p.tags || []).slice(0, 2).map(esc).join(', ');
+  const style = i >= 0 ? ` style="animation-delay:${Math.min(i, 10) * 35}ms"` : ' style="animation:none"';
+  return `<button class="card${p.id === state.openId ? ' is-active' : ''}" data-id="${esc(p.id)}"${style}>
+    <span class="card__name">${esc(p.name)}</span>
+    <span class="card__dist">${fmtDist(p._d)}</span>
+    <span class="card__meta">${esc(p.type)}${priceHtml(p) ? '<span class="sep">·</span>' + priceHtml(p) : ''}${tags ? '<span class="sep">·</span>' + tags : ''}</span>
+    ${taps ? `<span class="card__taps">${taps}</span>` : ''}
   </button>`;
 }
 
 function renderChips() {
   const f = state.filters;
-  const levels = [1, 2, 3].map(n => `<button class="chip" data-level="${n}" aria-pressed="${f.level === n}" title="${['', 'Do 50 Kč', '50–70 Kč', 'Přes 70 Kč'][n]} za půllitr">${'$'.repeat(n)}</button>`).join('');
+  const levels = LEVELS.map(l => `<button class="chip" data-level="${l.n}" aria-pressed="${f.level === l.n}"><span class="pdot" style="--p:${l.color}"></span>${l.label}</button>`).join('');
   const types = TYPES.map(t => `<button class="chip" data-type="${esc(t)}" aria-pressed="${f.type === t}">${esc(t)}</button>`).join('');
-  $('#chips').innerHTML = levels + '<span class="chip-sep"></span>' + types;
+  const tags = FILTER_TAGS.map(t => `<button class="chip" data-tag="${esc(t)}" aria-pressed="${f.tags.has(t)}">${esc(t)}</button>`).join('');
+  $('#chips').innerHTML = levels + types + tags;
 }
 
 function renderAvatar() {
@@ -259,85 +431,199 @@ function renderAvatar() {
 }
 
 function renderBeerSuggestions() {
-  const beers = [...new Set([...COMMON_BEERS, ...state.pubs.flatMap(p => (p.taps || []).map(t => t.beer))])].sort((a, b) => a.localeCompare(b, 'cs'));
+  const beers = [...new Set([...COMMON_BEERS, ...(state.pubs || []).flatMap(p => (p.taps || []).map(t => t.beer))])]
+    .sort((a, b) => a.localeCompare(b, 'cs'));
   $('#beers').innerHTML = beers.map(b => `<option value="${esc(b)}">`).join('');
 }
 
-/* ---------- Detail ---------- */
-function openDetail(id) {
-  state.openId = id;
-  state.food = [];
-  state.unsubFood?.();
-  state.unsubFood = store.onFood(id, f => { state.food = f; renderDetail(); });
-  renderDetail();
-  $('#detail').classList.add('open');
-  const p = state.pubs.find(x => x.id === id);
-  if (p) map.panTo([p.lat, p.lng], { animate: true });
-  render();
+/* =========================================================
+   Panel: tažení na mobilu
+   ========================================================= */
+const SNAPS = ['full', 'half', 'peek']; // seřazeno shora dolů
+function setSnap(snap) {
+  $('#sheet').dataset.snap = snap;
+  $('#addBtn').classList.toggle('hide', snap === 'full');
+  requestAnimationFrame(updateSheetVis);
+  setTimeout(updateSheetVis, 480);
+}
+function updateSheetVis() {
+  if (isDesktop()) return;
+  const top = $('#sheet').getBoundingClientRect().top;
+  document.body.style.setProperty('--sheet-vis', Math.max(0, innerHeight - top) + 'px');
+}
+function snapY(snap) {
+  const h = $('#sheet').offsetHeight;
+  if (snap === 'full') return 0;
+  if (snap === 'half') return innerHeight * 0.46;
+  return h - 128;
+}
+const nearestSnap = y => SNAPS.reduce((best, s) => (Math.abs(snapY(s) - y) < Math.abs(snapY(best) - y) ? s : best), 'half');
+
+function initSheet() {
+  const sheet = $('#sheet');
+  let start = null;
+
+  const down = e => {
+    if (isDesktop() || e.button > 0) return;
+    if (e.target.closest('button, a, input')) return;
+    const m = new DOMMatrixReadOnly(getComputedStyle(sheet).transform);
+    start = { y: e.clientY, t: m.m42, time: performance.now(), lastY: e.clientY, lastT: performance.now(), v: 0, moved: false, id: e.pointerId };
+    sheet.classList.add('dragging');
+    document.body.classList.add('dragging');
+  };
+  const move = e => {
+    if (!start || e.pointerId !== start.id) return;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dy) > 4) start.moved = true;
+    const now = performance.now();
+    start.v = (e.clientY - start.lastY) / Math.max(1, now - start.lastT);
+    start.lastY = e.clientY;
+    start.lastT = now;
+    const y = Math.max(0, start.t + dy);
+    sheet.style.transform = `translateY(${y}px)`;
+    document.body.style.setProperty('--sheet-vis', Math.max(0, innerHeight - sheet.getBoundingClientRect().top) + 'px');
+  };
+  const up = e => {
+    if (!start || e.pointerId !== start.id) return;
+    const y = start.t + (e.clientY - start.y);
+    sheet.classList.remove('dragging');
+    document.body.classList.remove('dragging');
+    sheet.style.transform = '';
+    let snap;
+    if (!start.moved) {
+      snap = sheet.dataset.snap === 'full' ? 'half' : 'full'; // klepnutí na úchyt
+    } else if (Math.abs(start.v) > 0.45) {
+      // Rychlé švihnutí: nejbližší poloha ve směru pohybu.
+      snap = start.v > 0
+        ? (SNAPS.find(s => snapY(s) > y + 10) || 'peek')
+        : ([...SNAPS].reverse().find(s => snapY(s) < y - 10) || 'full');
+    } else {
+      snap = nearestSnap(y);
+    }
+    start = null;
+    setSnap(snap);
+  };
+
+  for (const el of [$('#grip'), $('.view__head'), $('.view__bar')]) el.addEventListener('pointerdown', down);
+  addEventListener('pointermove', move, { passive: true });
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+  addEventListener('resize', debounce(() => { updateSheetVis(); map?.resize(); }, 120));
+  setSnap('half');
 }
 
-function closeDetail() {
+/* =========================================================
+   Detail
+   ========================================================= */
+function setView(view) {
+  $('#views').dataset.view = view;
+  $$('.card').forEach(c => c.classList.toggle('is-active', view === 'detail' && c.dataset.id === state.openId));
+}
+
+function openDetail(id, { push = true } = {}) {
+  const p = pubById(id);
+  if (!p) return;
+  if (state.openId && state.mapReady) map.setFeatureState({ source: 'pubs', id: state.openId }, { active: false });
+  setHover(null);
+  const same = state.openId === id;
+  state.openId = id;
+  if (!same) {
+    state.food = [];
+    state.unsubFood?.();
+    state.unsubFood = store.onFood(id, f => { state.food = f; renderDetail(); });
+  }
+  renderDetail();
+  if (!same) $('.view--detail').scrollTop = 0;
+  setView('detail');
+  if (!isDesktop() && $('#sheet').dataset.snap === 'peek') setSnap('half');
+  if (state.mapReady) map.setFeatureState({ source: 'pubs', id }, { active: true });
+  requestAnimationFrame(() => {
+    map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 15.5), padding: mapPadding(), duration: 700 });
+  });
+  if (push && history.state?.p !== id) history.pushState({ p: id }, '', '#p=' + id);
+  else if (!push) history.replaceState({ p: id, root: !history.state?.p && !push && state.pendingDeepLink === id }, '', '#p=' + id);
+}
+
+function closeDetail({ fromHistory = false } = {}) {
+  if (!state.openId) return;
+  if (!fromHistory && history.state?.p && !history.state.root) { history.back(); return; }
+  if (state.mapReady) map.setFeatureState({ source: 'pubs', id: state.openId }, { active: false });
   state.unsubFood?.();
   state.unsubFood = null;
   state.openId = null;
-  $('#detail').classList.remove('open');
-  render();
+  setView('list');
+  if (!fromHistory) history.replaceState(null, '', location.pathname + location.search);
 }
 
 function renderDetail() {
-  const p = state.pubs.find(x => x.id === state.openId);
-  if (!p) { closeDetail(); return; }
-  const lvl = priceLevel(p);
+  const p = pubById(state.openId);
+  if (!p) {
+    // Hospodu mezitím někdo smazal.
+    closeDetail({ fromHistory: true });
+    history.replaceState(null, '', location.pathname + location.search);
+    return;
+  }
+  const d = distance(refPoint(), p);
+  const author = profileOf(p.addedBy);
   const verifier = p.verifiedBy || p.addedBy;
-  const mine = p.addedBy === state.user?.uid || state.user?.email === ADMIN_EMAIL;
+  const canManage = p.addedBy === state.user?.uid || isAdmin();
   const taps = p.taps || [];
-  const meta = [esc(p.type), lvlHtml(lvl), state.pos ? fmtDist(distance(state.pos, p)) : ''].filter(Boolean);
+  const kicker = [esc(p.type), priceHtml(p), state.pos ? `${fmtDist(d)}${walk(d) ? ' · ' + walk(d) : ''}` : ''].filter(Boolean);
+  const verifiedToday = p.verifiedAt && Date.now() - p.verifiedAt < 86400000 && p.verifiedBy === state.user?.uid;
 
-  // Zachovat rozepsané jídlo při překreslení.
+  // Zachovat rozepsané jídlo při živém překreslení.
   const old = $('#foodForm');
   const draft = old ? Object.fromEntries(new FormData(old)) : null;
   const draftVerdict = old?.querySelector('[aria-pressed="true"]')?.dataset.verdict;
+  const wasOpen = $('#detail details.adder')?.open;
+  const samePub = $('#detail article')?.dataset.id === p.id;
 
-  $('#detailBody').innerHTML = `
-    <div class="d-meta">${meta.join('<span>·</span>')}</div>
-    <h2 class="d-title">${esc(p.name)}</h2>
+  $('#detail').innerHTML = `<article class="d" data-id="${esc(p.id)}"${samePub ? ' style="animation:none"' : ''}>
+    <div class="d-kicker">${kicker.join('<span class="sep">·</span>')}</div>
+    <h1 class="d-title">${esc(p.name)}</h1>
     ${p.tags?.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
 
-    <div class="section">
-      <h4 class="label">Na čepu</h4>
+    <div class="actions" style="grid-template-columns:repeat(4,1fr)">
+      <a class="action action--primary" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">${ICON.route}Trasa</a>
+      <button class="action${verifiedToday ? ' done' : ''}" data-act="verify">${ICON.check}${verifiedToday ? 'Ověřeno' : 'Pořád platí'}</button>
+      <button class="action" data-act="edit">${ICON.edit}Upravit</button>
+      <button class="action" data-act="share">${ICON.share}Sdílet</button>
+    </div>
+
+    <section class="section">
+      <div class="section__head"><span class="label">Na čepu</span></div>
       ${taps.length
-        ? `<div class="taps">${taps.map(t => `<div class="tap"><span class="tap__beer">${esc(t.beer)}</span><span class="tap__size">${fmtSize(t.size)}${t.at && Date.now() - t.at > STALE_DAYS * 86400000 ? ` · <span title="Cena z roku ${new Date(t.at).getFullYear()} – stojí za ověření">${new Date(t.at).getFullYear()}</span>` : ''}</span><span class="tap__price">${Math.round(t.price)} Kč</span></div>`).join('')}</div>`
-        : `<p class="fine">Zatím nikdo nezapsal, co tu čepují.</p>`}
-      <p class="fine">Ověřeno ${ago(p.verifiedAt || p.createdAt)} · <span class="dot" style="--c:${safeColor(state.profiles[verifier]?.color)}"></span>${esc(nameOf(verifier))}</p>
+        ? `<div class="taps">${taps.map(tapHtml).join('')}</div>`
+        : `<p class="fine">Zatím nikdo nezapsal, co tu čepují. <button class="linkbtn" data-act="edit">Doplnit</button></p>`}
+      <div class="verified"><span class="avatar avatar--xs" style="--c:${safeColor(profileOf(verifier).color)}">${esc(initial(nameOf(verifier)))}</span>Ověřil(a) ${esc(nameOf(verifier))} ${ago(p.verifiedAt || p.createdAt)}</div>
+    </section>
+
+    ${p.note ? `<p class="note">„${esc(p.note)}“</p>` : ''}
+
+    <section class="section">
+      <div class="section__head"><span class="label">Jídlo</span><span class="muted">${state.food.length ? state.food.length + '×' : ''}</span></div>
+      ${state.food.length ? state.food.map(foodHtml).join('') : '<p class="fine">Ještě nikdo nic nezapsal.</p>'}
+      <details class="adder"${wasOpen ? ' open' : ''}>
+        <summary>Co sis tu dal(a)?</summary>
+        <form class="foodform" id="foodForm">
+          <input class="input" name="dish" placeholder="Jídlo" maxlength="60" required aria-label="Jídlo">
+          <input class="input" name="price" type="number" inputmode="numeric" min="0" max="3000" placeholder="Kč" aria-label="Cena v Kč">
+          <input class="input wide" name="note" placeholder="Poznámka (nepovinné)" maxlength="140" aria-label="Poznámka">
+          <div class="verdict wide">
+            <button type="button" class="chip" data-verdict="up" aria-pressed="true">👍 Doporučuju</button>
+            <button type="button" class="chip" data-verdict="down" aria-pressed="false">👎 Nebrat</button>
+          </div>
+          <button class="btn wide">Zapsat</button>
+        </form>
+      </details>
+    </section>
+
+    <div class="cameo${author.founder ? ' cameo--founder' : ''}">
+      <span class="avatar" style="--c:${safeColor(author.color)}">${esc(initial(author.name))}</span>
+      <div class="cameo__text">Na mapu ji přidal(a) <strong>${esc(author.name || 'někdo')}</strong>${author.founder ? ' <em>· zakladatel mapy</em>' : ''}<br>${fmtDate(p.createdAt)}</div>
     </div>
-
-    <div class="actions">
-      <button class="btn" data-act="verify">✓ Pořád platí</button>
-      <button class="btn btn--ghost" data-act="edit">Upravit</button>
-      <a class="btn btn--ghost" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">Navigovat</a>
-    </div>
-
-    ${p.note ? `<p class="quote">${esc(p.note)}</p>` : ''}
-
-    <div class="section">
-      <h4 class="label">Jídlo</h4>
-      ${state.food.length ? state.food.map(foodHtml).join('') : `<p class="fine">Ještě nikdo nic nezapsal.</p>`}
-      <form class="foodform" id="foodForm">
-        <input class="input" name="dish" placeholder="Co jsi měl(a)?" maxlength="60" required aria-label="Jídlo">
-        <input class="input" name="price" type="number" inputmode="numeric" min="0" max="3000" placeholder="Kč" aria-label="Cena v Kč">
-        <input class="input wide" name="note" placeholder="Poznámka (nepovinné)" maxlength="140" aria-label="Poznámka">
-        <div class="verdict wide">
-          <button type="button" class="chip" data-verdict="up" aria-pressed="true">👍 Doporučuju</button>
-          <button type="button" class="chip" data-verdict="down" aria-pressed="false">👎 Nebrat</button>
-        </div>
-        <button class="btn wide">Zapsat jídlo</button>
-      </form>
-    </div>
-
-    <div class="d-foot">
-      <span>Přidáno ${fmtDate(p.createdAt)} · ${esc(nameOf(p.addedBy))}${state.profiles[p.addedBy]?.founder ? ', zakladatel mapy' : ''}</span>
-      ${mine ? `<button class="linkbtn danger" data-act="delete">Smazat</button>` : ''}
-    </div>`;
+    ${canManage ? `<div class="d-foot"><button class="linkbtn" data-act="move">Upravit polohu</button><button class="linkbtn danger" data-act="delete">Smazat hospodu</button></div>` : ''}
+  </article>`;
 
   if (draft) {
     const f = $('#foodForm');
@@ -346,64 +632,108 @@ function renderDetail() {
   }
 }
 
-function foodHtml(f) {
-  return `<div class="food">
-    <div class="food__top"><strong>${f.verdict === 'down' ? '👎' : '👍'} ${esc(f.dish)}</strong>${f.price ? `<span class="tap__price">${Math.round(f.price)} Kč</span>` : ''}</div>
+function tapHtml(t) {
+  const old = t.at && Date.now() - t.at > STALE_DAYS * 86400000
+    ? `<span class="tap__old" title="Cena z roku ${new Date(t.at).getFullYear()}, stojí za ověření">${new Date(t.at).getFullYear()}</span>` : '';
+  return `<div class="tap"><span class="tap__beer">${esc(t.beer)}${old}</span><span class="tap__size">${fmtSize(t.size)}</span><span class="tap__price">${Math.round(t.price)} Kč</span></div>`;
+}
+
+function foodHtml(f, i) {
+  const pr = profileOf(f.by);
+  const mine = f.by === state.user?.uid || isAdmin();
+  return `<div class="food" style="animation-delay:${Math.min(i, 6) * 40}ms">
+    <div class="food__top"><span>${f.verdict === 'down' ? '👎' : '👍'} ${esc(f.dish)}</span>${f.price ? `<span class="tap__price">${Math.round(f.price)} Kč</span>` : ''}</div>
     ${f.note ? `<div class="food__note">${esc(f.note)}</div>` : ''}
-    <div class="food__by"><span class="dot" style="--c:${safeColor(state.profiles[f.by]?.color)}"></span>${esc(nameOf(f.by))} · ${ago(f.createdAt)}${f.by === state.user?.uid ? ` · <button class="linkbtn" data-act="delfood" data-id="${esc(f.id)}">smazat</button>` : ''}</div>
+    <div class="food__by"><span class="avatar avatar--xs" style="--c:${safeColor(pr.color)}">${esc(initial(pr.name))}</span>${esc(pr.name || 'někdo')} · ${ago(f.createdAt)}${mine ? ` · <button class="linkbtn" data-act="delfood" data-id="${esc(f.id)}">smazat</button>` : ''}</div>
   </div>`;
 }
 
-/* ---------- Přidání a úprava ---------- */
-function startPlacing() {
-  closeModal('detail');
+/* =========================================================
+   Přidání, úprava, přesun
+   ========================================================= */
+function startPlacing(mode, pub) {
+  state.placing = { mode, id: pub?.id || null };
+  closeProfileMenu();
+  setHover(null);
+  $('#placeText').textContent = mode === 'move'
+    ? `Posuň mapu tak, aby špendlík ukazoval na nové místo „${pub.name}“.`
+    : 'Posuň mapu tak, aby špendlík ukazoval na hospodu.';
+  $('#placeOk').textContent = mode === 'move' ? 'Uložit polohu' : 'Tady to je';
   document.body.classList.add('placing');
-  requestAnimationFrame(() => {
-    map.invalidateSize();
-    if (state.pos) map.setView([state.pos.lat, state.pos.lng], Math.max(map.getZoom(), 17));
-  });
+  const target = pub ? [pub.lng, pub.lat] : state.pos ? [state.pos.lng, state.pos.lat] : null;
+  map.easeTo({ ...(target ? { center: target } : {}), zoom: Math.max(map.getZoom(), 17), padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 700 });
 }
 function stopPlacing() {
   document.body.classList.remove('placing');
-  requestAnimationFrame(() => map.invalidateSize());
+  state.placing = null;
+}
+async function confirmPlacing() {
+  const c = map.getCenter();
+  const placing = state.placing;
+  if (!placing) return;
+  stopPlacing();
+  if (placing.mode === 'move') {
+    try {
+      await store.updatePub(placing.id, { lat: c.lat, lng: c.lng });
+      toast('Poloha uložena.');
+    } catch (err) { fail(err); }
+  } else {
+    openEditor(null, { lat: c.lat, lng: c.lng });
+  }
 }
 
 function openEditor(pub, pos) {
-  state.editing = pub ? { id: pub.id, old: pub.taps || [] } : { id: null, ...pos, old: [] };
+  state.editing = pub ? { id: pub.id, lat: pub.lat, lng: pub.lng, old: pub.taps || [] } : { id: null, ...pos, old: [] };
   const p = pub || { name: '', type: 'Hospoda', tags: [], taps: [], note: '' };
   const f = $('#editForm');
   f.innerHTML = `
     <div class="ed">
-      <h2>${pub ? 'Upravit hospodu' : 'Nová hospoda'}</h2>
-      <label class="field"><span>Název</span><input class="input" name="name" required maxlength="60" placeholder="U Kocoura" value="${esc(p.name)}"></label>
-      <fieldset class="field"><legend>Typ podniku</legend><div class="seg">
+      <h2 class="h-title" id="edTitle">${pub ? 'Upravit hospodu' : 'Nová hospoda'}</h2>
+      <label class="field"><span class="label">Název</span><input class="input" name="name" required maxlength="60" placeholder="U Beránka" value="${esc(p.name)}" autocomplete="off"></label>
+      <div class="warn" id="dupWarn" hidden></div>
+      <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="label">Typ podniku</legend><div class="seg">
         ${TYPES.map(t => `<label class="chip chip--radio"><input type="radio" name="type" value="${esc(t)}"${p.type === t ? ' checked' : ''}>${esc(t)}</label>`).join('')}
       </div></fieldset>
-      <fieldset class="field"><legend>Co tam je</legend><div class="seg">
+      <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="label">Co tam je</legend><div class="seg">
         ${TAGS.map(t => `<label class="chip chip--radio"><input type="checkbox" name="tags" value="${esc(t)}"${p.tags?.includes(t) ? ' checked' : ''}>${esc(t)}</label>`).join('')}
       </div></fieldset>
-      <fieldset class="field"><legend>Na čepu</legend>
+      <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="label">Na čepu</legend>
         <div id="tapRows"></div>
         <button type="button" class="addrow" id="addTap">+ Další pivo</button>
       </fieldset>
-      <label class="field"><span>Poznámka</span><textarea class="input" name="note" maxlength="200" placeholder="Proč sem chodíme?">${esc(p.note)}</textarea></label>
+      <label class="field"><span class="label">Poznámka</span><textarea class="input" name="note" maxlength="200" placeholder="Proč sem chodíme?">${esc(p.note)}</textarea></label>
       <button class="btn btn--big" id="saveBtn">${pub ? 'Uložit změny' : 'Přidat na mapu'}</button>
     </div>`;
   const rows = $('#tapRows', f);
   (p.taps?.length ? p.taps : [{ beer: '', size: 0.5, price: '' }]).forEach(t => rows.append(tapRow(t)));
   $('#addTap', f).onclick = () => { const r = tapRow({ beer: '', size: 0.5, price: '' }); rows.append(r); r.querySelector('input').focus(); };
+  const nameInput = f.querySelector('[name="name"]');
+  nameInput.addEventListener('input', debounce(() => checkDuplicate(nameInput.value), 200));
+  checkDuplicate(p.name);
   openModal('editor');
-  if (!pub) setTimeout(() => f.querySelector('[name="name"]').focus(), 380);
+  if (!pub) setTimeout(() => nameInput.focus(), 400);
+}
+
+function checkDuplicate(name) {
+  const ed = state.editing;
+  const warn = $('#dupWarn');
+  if (!ed || !warn) return;
+  const here = { lat: ed.lat, lng: ed.lng };
+  const n = norm(name).trim();
+  const dup = (state.pubs || []).find(p => p.id !== ed.id && (
+    (n.length > 2 && norm(p.name).includes(n) && distance(here, p) < 1500) || (!ed.id && distance(here, p) < 25)));
+  warn.hidden = !dup;
+  if (dup) warn.innerHTML = `Pozor, blízko už je <strong>${esc(dup.name)}</strong> (${fmtDist(distance(here, dup))}). Není to ta samá?`;
 }
 
 function tapRow(t) {
   const row = document.createElement('div');
   row.className = 'taprow';
   row.innerHTML = `
-    <input class="input" name="beer" list="beers" maxlength="40" placeholder="Pivo, např. Pilsner 12°" value="${esc(t.beer)}" aria-label="Pivo">
+    <input class="input" name="beer" list="beers" maxlength="40" placeholder="Pivo" value="${esc(t.beer)}" aria-label="Pivo">
     <select class="input" name="size" aria-label="Objem">${SIZES.map(s => `<option value="${s}"${Number(t.size) === s ? ' selected' : ''}>${fmtSize(s)}</option>`).join('')}</select>
     <input class="input" name="price" type="number" inputmode="numeric" min="1" max="500" placeholder="Kč" value="${esc(t.price)}" aria-label="Cena v Kč">
-    <button type="button" class="iconbtn" aria-label="Odebrat pivo">×</button>`;
+    <button type="button" class="iconbtn" aria-label="Odebrat pivo"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
   row.querySelector('button').onclick = () => row.remove();
   return row;
 }
@@ -411,7 +741,7 @@ function tapRow(t) {
 async function saveEditor(e) {
   e.preventDefault();
   const f = e.target, ed = state.editing, uid = state.user.uid, now = Date.now();
-  const taps = [...f.querySelectorAll('.taprow')]
+  const taps = $$('.taprow', f)
     .map(r => ({
       beer: r.querySelector('[name="beer"]').value.trim(),
       size: Number(r.querySelector('[name="size"]').value),
@@ -423,7 +753,7 @@ async function saveEditor(e) {
   const data = {
     name: f.querySelector('[name="name"]').value.trim(),
     type: f.querySelector('[name="type"]:checked')?.value || 'Hospoda',
-    tags: [...f.querySelectorAll('[name="tags"]:checked')].map(i => i.value),
+    tags: $$('[name="tags"]:checked', f).map(i => i.value),
     taps,
     note: f.querySelector('[name="note"]').value.trim(),
     verifiedAt: now,
@@ -441,8 +771,8 @@ async function saveEditor(e) {
     } else {
       const id = await store.addPub({ ...data, lat: ed.lat, lng: ed.lng, addedBy: uid, createdAt: now });
       closeModal('editor');
-      toast('Hospoda je na mapě.');
-      openDetail(id);
+      toast('Hospoda je na mapě. Díky!');
+      setTimeout(() => openDetail(id), 250);
     }
   } catch (err) {
     fail(err);
@@ -451,107 +781,206 @@ async function saveEditor(e) {
   }
 }
 
-/* ---------- Profil ---------- */
-function openProfile(first) {
-  show('profile');
-  const f = $('#profileForm');
-  const p = state.profile || {};
-  const taken = Object.values(state.profiles).map(x => x.color);
-  f.dataset.color = p.color || COLORS.find(c => !taken.includes(c)) || COLORS[0];
-  f.querySelector('[name="name"]').value = p.name || (state.user?.name || '').split(' ')[0];
-  const paint = () => {
-    $('#swatches').innerHTML = COLORS.map(c => `<button type="button" class="swatch" style="--c:${c}" data-color="${c}" aria-pressed="${c === f.dataset.color}" aria-label="Barva ${c}"></button>`).join('');
-  };
-  paint();
-  $('#swatches').onclick = e => {
+/* =========================================================
+   Profil (rozbalovací) a onboarding
+   ========================================================= */
+function paintSwatches(container, selected, onPick) {
+  container.innerHTML = COLORS.map(c => `<button type="button" class="swatch" style="--c:${c}" data-color="${c}" aria-pressed="${c === selected}" aria-label="Barva"></button>`).join('');
+  container.onclick = e => {
     const b = e.target.closest('.swatch');
-    if (b) { f.dataset.color = b.dataset.color; paint(); }
+    if (!b) return;
+    container.querySelectorAll('.swatch').forEach(s => s.setAttribute('aria-pressed', s === b));
+    onPick(b.dataset.color);
   };
-  $('#profileClose').hidden = first;
 }
 
-async function saveProfile(e) {
-  e.preventDefault();
-  const f = e.target;
-  const name = f.querySelector('[name="name"]').value.trim();
-  if (!name) return;
-  const data = { name, color: safeColor(f.dataset.color) };
-  if (!state.profile) data.createdAt = Date.now();
-  try {
-    await store.saveProfile(state.user.uid, data);
-    state.profile = { ...state.profile, ...data };
-    enterApp();
-    render();
-  } catch (err) {
-    fail(err);
-  }
+function openProfileMenu() {
+  const menu = $('#profileMenu');
+  const p = state.profile || {};
+  const f = $('#pmForm');
+  f.dataset.color = safeColor(p.color);
+  f.querySelector('[name="name"]').value = p.name || '';
+  $('#pmName').textContent = p.name || '';
+  const mine = (state.pubs || []).filter(x => x.addedBy === state.user?.uid).length;
+  $('#pmStats').textContent = `${mine} ${plural(mine, 'přidaná hospoda', 'přidané hospody', 'přidaných hospod')}`;
+  const av = $('#pmAvatar');
+  av.style.setProperty('--c', safeColor(p.color));
+  av.textContent = initial(p.name);
+  paintSwatches($('#pmSwatches'), f.dataset.color, c => {
+    f.dataset.color = c;
+    av.style.setProperty('--c', c);
+  });
+  menu.classList.remove('closing');
+  menu.hidden = false;
+  $('#meBtn').setAttribute('aria-expanded', 'true');
+}
+function closeProfileMenu() {
+  const menu = $('#profileMenu');
+  if (menu.hidden) return;
+  menu.classList.add('closing');
+  $('#meBtn').setAttribute('aria-expanded', 'false');
+  setTimeout(() => { menu.hidden = true; menu.classList.remove('closing'); }, 160);
 }
 
-/* ---------- Modály ---------- */
-function openModal(id) { $('#' + id).classList.add('open'); }
+async function saveProfile(name, color, isNew) {
+  const data = { name: name.trim(), color: safeColor(color) };
+  if (!data.name) return false;
+  if (isNew) data.createdAt = Date.now();
+  await store.saveProfile(state.user.uid, data);
+  state.profile = { ...state.profile, ...data };
+  renderAvatar();
+  if (state.pubs) render();
+  return true;
+}
+
+function openOnboarding(user) {
+  show('onboard');
+  const f = $('#onboardForm');
+  const taken = Object.values(state.profiles).map(x => x.color);
+  f.dataset.color = COLORS.find(c => !taken.includes(c) && c !== '#A0522D') || COLORS[0];
+  f.querySelector('[name="name"]').value = (user.name || '').split(' ')[0];
+  paintSwatches($('#obSwatches'), f.dataset.color, c => { f.dataset.color = c; });
+  f.onsubmit = async e => {
+    e.preventDefault();
+    try {
+      if (await saveProfile(f.querySelector('[name="name"]').value, f.dataset.color, true)) enterApp();
+    } catch (err) { fail(err); }
+  };
+}
+
+/* =========================================================
+   Modály
+   ========================================================= */
+let lastFocus;
+function openModal(id) {
+  lastFocus = document.activeElement;
+  $('#' + id).classList.add('open');
+}
 function closeModal(id) {
-  if (id === 'detail') { if (state.openId) closeDetail(); return; }
   $('#' + id).classList.remove('open');
+  lastFocus?.focus?.({ preventScroll: true });
+}
+function confirmDialog(text, okLabel = 'Smazat') {
+  return new Promise(resolve => {
+    $('#cfText').textContent = text;
+    $('#cfOk').textContent = okLabel;
+    openModal('confirm');
+    const done = v => { closeModal('confirm'); $('#cfOk').onclick = null; $('#confirm').onclick = null; resolve(v); };
+    $('#cfOk').onclick = () => done(true);
+    $('#confirm').onclick = e => { if (e.target.closest('[data-close]')) done(false); };
+  });
 }
 
-/* ---------- Události ---------- */
+/* =========================================================
+   Události
+   ========================================================= */
 function bindUi() {
   $('#loginBtn').onclick = () => store?.signIn().catch(fail);
-  $('#logoutBtn').onclick = () => store.signOut().catch(fail);
-  $('#profileClose').onclick = () => show('app');
-  $('#profileForm').onsubmit = saveProfile;
-  $('#meBtn').onclick = () => openProfile(false);
+  $('#logoutBtn').onclick = () => { closeProfileMenu(); store.signOut().catch(fail); };
+  $('#meBtn').onclick = e => { e.stopPropagation(); $('#profileMenu').hidden ? openProfileMenu() : closeProfileMenu(); };
+  $('#pmForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      if (await saveProfile(f.querySelector('[name="name"]').value, f.dataset.color, false)) {
+        closeProfileMenu();
+        toast('Profil uložen.');
+      }
+    } catch (err) { fail(err); }
+  };
+  document.addEventListener('pointerdown', e => {
+    if (!$('#profileMenu').hidden && !e.target.closest('#profileMenu, #meBtn')) closeProfileMenu();
+  });
 
-  $('#q').oninput = e => { state.filters.q = e.target.value; render(); };
+  const q = $('#q');
+  const onSearch = debounce(() => { renderList.done = false; render(); }, 120);
+  q.addEventListener('input', () => {
+    state.filters.q = q.value;
+    $('#qClear').hidden = !q.value;
+    if (state.openId) closeDetail();
+    onSearch();
+  });
+  q.addEventListener('focus', () => { if (!isDesktop()) setSnap('full'); });
+  q.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      const first = visiblePubs()[0];
+      if (first) { q.blur(); openDetail(first.id); }
+    }
+  });
+  $('#qClear').onclick = () => { q.value = ''; state.filters.q = ''; $('#qClear').hidden = true; render(); q.focus(); };
+
   $('#chips').onclick = e => {
     const b = e.target.closest('.chip');
     if (!b) return;
     const f = state.filters;
     if (b.dataset.level) { const n = Number(b.dataset.level); f.level = f.level === n ? null : n; }
-    if (b.dataset.type) { f.type = f.type === b.dataset.type ? null : b.dataset.type; }
+    if (b.dataset.type) f.type = f.type === b.dataset.type ? null : b.dataset.type;
+    if (b.dataset.tag) f.tags.has(b.dataset.tag) ? f.tags.delete(b.dataset.tag) : f.tags.add(b.dataset.tag);
     renderChips();
+    renderList.done = false;
+    if (state.openId) closeDetail();
     render();
   };
-  $('#list').onclick = e => { const c = e.target.closest('.card'); if (c) openDetail(c.dataset.id); };
+
+  const list = $('#list');
+  list.onclick = e => { const c = e.target.closest('.card'); if (c) openDetail(c.dataset.id); };
+  list.addEventListener('pointerover', e => {
+    if (!canHover() || !state.mapReady) return;
+    const c = e.target.closest('.card');
+    if (!c || state.hoverId === c.dataset.id) return;
+    if (state.hoverId) map.setFeatureState({ source: 'pubs', id: state.hoverId }, { hover: false });
+    state.hoverId = c.dataset.id;
+    map.setFeatureState({ source: 'pubs', id: c.dataset.id }, { hover: true });
+  });
+  list.addEventListener('pointerleave', () => setHover(null));
+
+  $('#backBtn').onclick = () => closeDetail();
+  addEventListener('popstate', e => {
+    const id = e.state?.p;
+    if (id && pubById(id)) openDetail(id, { push: false });
+    else closeDetail({ fromHistory: true });
+  });
 
   $('#modeBtn').onclick = () => {
-    state.mapMode = state.mapMode === 'price' ? 'people' : 'price';
+    state.mapMode = state.mapMode === 'price' ? 'names' : 'price';
     $('#modeBtn').setAttribute('aria-pressed', state.mapMode === 'price');
-    render();
-    toast(state.mapMode === 'price' ? 'Na mapě vidíš cenu nejlevnějšího půllitru.' : 'Na mapě vidíš, kdo hospodu přidal.');
+    renderMap(visiblePubs());
+    toast(state.mapMode === 'price' ? 'Na mapě vidíš i cenu nejlevnějšího půllitru.' : 'Na mapě vidíš názvy hospod.');
   };
-  $('#locBtn').onclick = () => {
-    if (state.pos) map.setView([state.pos.lat, state.pos.lng], Math.max(map.getZoom(), 16));
-    else locate(true);
-  };
+  $('#locBtn').onclick = () => locate(true);
 
-  $('#addBtn').onclick = startPlacing;
+  $('#addBtn').onclick = () => startPlacing('add');
   $('#placeCancel').onclick = stopPlacing;
-  $('#placeOk').onclick = () => {
-    const c = map.getCenter();
-    stopPlacing();
-    openEditor(null, { lat: c.lat, lng: c.lng });
-  };
+  $('#placeOk').onclick = confirmPlacing;
   $('#editForm').onsubmit = saveEditor;
 
-  $('#detailBody').addEventListener('click', async e => {
+  $('#detail').addEventListener('click', async e => {
     const v = e.target.closest('[data-verdict]');
     if (v) { v.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === v)); return; }
     const a = e.target.closest('[data-act]');
     if (!a) return;
-    const p = state.pubs.find(x => x.id === state.openId);
+    const p = pubById(state.openId);
     if (!p) return;
     try {
       switch (a.dataset.act) {
         case 'verify':
           await store.updatePub(p.id, { verifiedAt: Date.now(), verifiedBy: state.user.uid });
-          toast('Díky, nabídka ověřena.');
+          toast('Díky! Nabídka je ověřená.');
           break;
         case 'edit':
           openEditor(p);
           break;
+        case 'share': {
+          const url = location.origin + location.pathname + '#p=' + p.id;
+          if (navigator.share) await navigator.share({ title: p.name, text: `${p.name} na Pivní mapě`, url }).catch(() => {});
+          else { await navigator.clipboard.writeText(url); toast('Odkaz zkopírován.'); }
+          break;
+        }
+        case 'move':
+          startPlacing('move', p);
+          break;
         case 'delete':
-          if (confirm(`Opravdu smazat „${p.name}“ z mapy?`)) {
+          if (await confirmDialog(`Opravdu smazat „${p.name}“ z mapy?`)) {
             closeDetail();
             await store.deletePub(p.id);
             toast('Smazáno.');
@@ -566,7 +995,7 @@ function bindUi() {
     }
   });
 
-  $('#detailBody').addEventListener('submit', async e => {
+  $('#detail').addEventListener('submit', async e => {
     if (e.target.id !== 'foodForm') return;
     e.preventDefault();
     const f = e.target;
@@ -583,7 +1012,7 @@ function bindUi() {
         by: state.user.uid,
         createdAt: Date.now(),
       });
-      toast('Jídlo zapsáno.');
+      toast('Zapsáno. Dobrou chuť!');
     } catch (err) {
       fail(err);
     }
@@ -591,13 +1020,18 @@ function bindUi() {
 
   document.addEventListener('click', e => {
     const c = e.target.closest('[data-close]');
-    if (c) closeModal(c.closest('.modal').id);
+    if (c && c.closest('.modal')?.id === 'editor') closeModal('editor');
   });
   document.addEventListener('keydown', e => {
+    const typing = e.target.closest('input, textarea, select');
+    if (e.key === '/' && !typing) { e.preventDefault(); $('#q').focus(); return; }
     if (e.key !== 'Escape') return;
-    const open = [...document.querySelectorAll('.modal.open')].pop();
-    if (open) closeModal(open.id);
-    else if (document.body.classList.contains('placing')) stopPlacing();
+    const open = $$('.modal.open').pop();
+    if (open) { open.id === 'confirm' ? open.querySelector('[data-close]').click() : closeModal(open.id); return; }
+    if (!$('#profileMenu').hidden) { closeProfileMenu(); return; }
+    if (document.body.classList.contains('placing')) { stopPlacing(); return; }
+    if (typing === $('#q') && $('#q').value) { $('#qClear').click(); return; }
+    if (state.openId) closeDetail();
   });
 }
 

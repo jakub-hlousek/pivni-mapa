@@ -1,9 +1,10 @@
 // Datová vrstva: Firebase (ostrý provoz) nebo localStorage (ukázka).
 // Obě varianty mají stejné rozhraní, takže zbytek aplikace je neřeší.
-import { firebaseConfig } from './firebase-config.js?v=4';
+import { firebaseConfig } from './firebase-config.js?v=5';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
-export const isDemo = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('VLOZ');
+export const isDemo = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('VLOZ')
+  || new URLSearchParams(location.search).has('demo');
 
 export function createStore() {
   return isDemo ? createDemoStore() : createFirebaseStore();
@@ -60,7 +61,7 @@ async function createFirebaseStore() {
 }
 
 function createDemoStore() {
-  const KEY = 'pivni-mapa-demo-v1';
+  const KEY = 'pivni-mapa-demo-v2';
   let state;
   try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
   if (!state) state = seed();
@@ -95,30 +96,31 @@ function createDemoStore() {
   };
 }
 
-// Ukázková data: smyšlené hospody v centru Prahy.
+// Ukázková data (jen pro ?demo): smyšlené hospody v Ústí.
 function seed() {
   const day = 86400000, now = Date.now();
   const tap = (beer, size, price, by, d) => ({ beer, size, price, by, at: now - d * day });
   return {
     profiles: {
+      simon: { name: 'Šimon', color: '#A0522D', founder: true },
       pepa: { name: 'Pepa', color: '#C8423B' },
       mara: { name: 'Mára', color: '#2F6DB5' },
       honza: { name: 'Honza', color: '#3C8A55' },
     },
     pubs: [
-      { id: 'p1', name: 'U Zlatého kohoutku', lat: 50.0871, lng: 14.4205, type: 'Hospoda', tags: ['Zahrádka', 'Jídlo'],
+      { id: 'p1', name: 'U Zlatého kohoutku', lat: 50.6611926, lng: 14.0335246, type: 'Hospoda', tags: ['Zahrádka', 'Jídlo'],
         taps: [tap('Pilsner Urquell 12°', 0.5, 59, 'pepa', 9), tap('Kozel 11°', 0.5, 49, 'pepa', 9)],
-        note: 'Nejlepší utopenci na Starým Městě.', addedBy: 'pepa', createdAt: now - 120 * day, verifiedAt: now - 9 * day, verifiedBy: 'mara' },
-      { id: 'p2', name: 'Pivnice Na Rožku', lat: 50.0792, lng: 14.4368, type: 'Pivnice', tags: ['Kuřácká', 'Šipky'],
+        note: 'Nejlepší utopenci na Starým Městě.', addedBy: 'simon', createdAt: now - 120 * day, verifiedAt: now - 9 * day, verifiedBy: 'mara' },
+      { id: 'p2', name: 'Pivnice Na Rožku', lat: 50.6669444, lng: 14.0147223, type: 'Pivnice', tags: ['Kuřácká', 'Šipky'],
         taps: [tap('Bernard 11°', 0.5, 52, 'mara', 3), tap('Bernard 12° kvasnicový', 0.5, 58, 'mara', 3)],
         note: '', addedBy: 'mara', createdAt: now - 60 * day, verifiedAt: now - 3 * day, verifiedBy: 'mara' },
-      { id: 'p3', name: 'Kraft & Klid', lat: 50.0838, lng: 14.4472, type: 'Craft bar', tags: ['Nekuřácká', 'Dlouho otevřeno'],
+      { id: 'p3', name: 'Kraft & Klid', lat: 50.6596817, lng: 14.0418925, type: 'Craft bar', tags: ['Nekuřácká', 'Dlouho otevřeno'],
         taps: [tap('Matuška Raptor IPA', 0.4, 89, 'honza', 20), tap('Zichovec APA', 0.4, 85, 'honza', 20), tap('Clock Pšeničné', 0.3, 65, 'honza', 20)],
         note: 'Dražší, ale každý týden něco nového.', addedBy: 'honza', createdAt: now - 30 * day, verifiedAt: now - 20 * day, verifiedBy: 'honza' },
-      { id: 'p4', name: 'Hostinec Pod Mostem', lat: 50.0951, lng: 14.4288, type: 'Hospoda', tags: ['Kuřácká', 'Sport v TV'],
+      { id: 'p4', name: 'Hostinec Pod Mostem', lat: 50.6437236, lng: 14.0496497, type: 'Hospoda', tags: ['Kuřácká', 'Sport v TV'],
         taps: [tap('Gambrinus 10°', 0.5, 42, 'pepa', 40), tap('Pilsner Urquell 12°', 0.5, 55, 'pepa', 40)],
         note: 'Na hokej.', addedBy: 'pepa', createdAt: now - 200 * day, verifiedAt: now - 40 * day, verifiedBy: 'pepa' },
-      { id: 'p5', name: 'Restaurace Lípa', lat: 50.0751, lng: 14.4181, type: 'Restaurace', tags: ['Jídlo', 'Zahrádka', 'Nekuřácká'],
+      { id: 'p5', name: 'Restaurace Lípa', lat: 50.6576249, lng: 14.0470974, type: 'Restaurace', tags: ['Jídlo', 'Zahrádka', 'Nekuřácká'],
         taps: [tap('Pilsner Urquell 12°', 0.5, 68, 'mara', 14), tap('Birell', 0.5, 49, 'mara', 14)],
         note: '', addedBy: 'mara', createdAt: now - 90 * day, verifiedAt: now - 14 * day, verifiedBy: 'honza' },
     ],

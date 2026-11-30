@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Import · Pivní mapa</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Geist:wght@400..600&display=swap">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
-<body data-screen="login">
-  <section class="screen" id="login" style="display:grid;place-items:center">
-    <div class="screen__inner">
-      <h1 class="display">Šimonův <em>základ</em></h1>
+<body data-screen="login" style="background:#F6F5F2">
+  <section class="gate" id="login">
+    <div class="gate__card">
+      <h1 class="display display--sm">Šimonův základ</h1>
       <p class="lead" id="msg">Načítám…</p>
       <button class="btn btn--big" id="go" hidden></button>
       <a class="linkbtn" href="./">Zpět na mapu</a>
     </div>
   </section>
   <script type="module">
-    import { createStore } from './store.js?v=4';
-    import { SIMON_PUBS, OLD_PRICES } from './import-data.js?v=4';
+    import { createStore } from './store.js?v=5';
+    import { SIMON_PUBS, OLD_PRICES } from './import-data.js?v=5';
 
     const ADMIN = 'tohlejekuba@gmail.com';
     const msg = document.getElementById('msg');
