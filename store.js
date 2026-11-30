@@ -35,7 +35,7 @@ async function createFirebaseStore() {
   const logErr = err => console.warn('Odběr dat:', err?.code || err);
 
   return {
-    onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, name: u.displayName || '', email: u.email || '' } : null)),
+    onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, name: u.displayName || '', email: u.email || '', photo: u.photoURL || '' } : null)),
     async signIn() {
       const provider = new A.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
@@ -80,6 +80,35 @@ async function createFirebaseStore() {
     onRatings: (pubId, cb) => F.onSnapshot(F.collection(db, 'pubs', pubId, 'ratings'), s => cb(list(s)), logErr),
     setRating: (pubId, uid, data) => bg(F.setDoc(F.doc(db, 'pubs', pubId, 'ratings', uid), data, { merge: true })),
     clearRating: (pubId, uid, key) => bg(F.setDoc(F.doc(db, 'pubs', pubId, 'ratings', uid), { [key]: F.deleteField(), at: Date.now() }, { merge: true })),
+
+    // Fotky hospod od party (zmenšené, uložené přímo v databázi).
+    // Náhledy jsou lehké (seznam), plné rozlišení se stáhne až při zvětšení.
+    onPhotos: (pubId, cb) => F.onSnapshot(F.collection(db, 'pubs', pubId, 'photos'),
+      s => cb(list(s).sort((a, b) => a.at - b.at)), logErr),
+    async addPhoto(pubId, { thumb, full, by, at }) {
+      const ref = F.doc(F.collection(db, 'pubs', pubId, 'photos'));
+      await bg(F.setDoc(F.doc(db, 'pubs', pubId, 'photosFull', ref.id), { data: full, by, at }));
+      await bg(F.setDoc(ref, { thumb, by, at }));
+      return ref.id;
+    },
+    async getPhotoFull(pubId, id) {
+      const s = await F.getDoc(F.doc(db, 'pubs', pubId, 'photosFull', id));
+      return s.exists() ? s.data().data : null;
+    },
+    deletePhoto: (pubId, id) => Promise.all([
+      bg(F.deleteDoc(F.doc(db, 'pubs', pubId, 'photos', id))),
+      bg(F.deleteDoc(F.doc(db, 'pubs', pubId, 'photosFull', id))),
+    ]),
+
+    // Statistiky přes všechny hospody (pro profily a správu webu).
+    async getAllRatings() {
+      const s = await F.getDocs(F.collectionGroup(db, 'ratings'));
+      return s.docs.map(d => ({ uid: d.id, pubId: d.ref.parent.parent.id, ...d.data() }));
+    },
+    async getAllFood() {
+      const s = await F.getDocs(F.collectionGroup(db, 'food'));
+      return s.docs.map(d => ({ id: d.id, pubId: d.ref.parent.parent.id, ...d.data() }));
+    },
   };
 }
 
@@ -119,6 +148,16 @@ function createDemoStore() {
 
     onRatings: (pubId, cb) => watch(() => cb(Object.entries((state.ratings ||= {})[pubId] || {}).map(([id, r]) => ({ id, ...r })))),
     async setRating(pubId, uid, data) { ((state.ratings ||= {})[pubId] ||= {})[uid] = { ...(state.ratings[pubId][uid] || {}), ...data }; save(); },
+    onPhotos: (pubId, cb) => watch(() => cb(((state.photos ||= {})[pubId] || []).map(({ full, ...x }) => x))),
+    async addPhoto(pubId, data) { const id = newId(); ((state.photos ||= {})[pubId] ||= []).push({ id, ...data }); save(); return id; },
+    async getPhotoFull(pubId, id) { return state.photos?.[pubId]?.find(x => x.id === id)?.full || null; },
+    async deletePhoto(pubId, id) { state.photos[pubId] = (state.photos?.[pubId] || []).filter(x => x.id !== id); save(); },
+    async getAllRatings() {
+      return Object.entries(state.ratings || {}).flatMap(([pubId, m]) => Object.entries(m).map(([uid, r]) => ({ uid, pubId, ...r })));
+    },
+    async getAllFood() {
+      return Object.entries(state.food || {}).flatMap(([pubId, arr]) => arr.map(f => ({ pubId, ...f })));
+    },
     async clearRating(pubId, uid, key) { const r = state.ratings?.[pubId]?.[uid]; if (r) { delete r[key]; r.at = Date.now(); save(); } },
   };
 }
@@ -129,8 +168,8 @@ function seed() {
   const tap = (beer, size, price, by, d) => ({ beer, size, price, by, at: now - d * day });
   return {
     profiles: {
-      simon: { name: 'Šimon', color: '#A0522D', founder: true },
-      pepa: { name: 'Pepa', color: '#C8423B' },
+      simon: { name: 'Šimon', color: '#A0522D', founder: true, bio: 'Položil základy téhle mapy. Ví, kde točí nejlíp.' },
+      pepa: { name: 'Pepa', color: '#C8423B', bio: 'Hokej, utopenci a dvanáctka.' },
       mara: { name: 'Mára', color: '#2F6DB5' },
       honza: { name: 'Honza', color: '#3C8A55' },
     },

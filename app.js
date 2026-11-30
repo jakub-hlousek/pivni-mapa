@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=8';
+import { createStore, isDemo } from './store.js?v=9';
 
 /* =========================================================
    Nastavení
@@ -202,7 +202,8 @@ const fmtSize = s => String(s).replace('.', ',') + ' l';
 const fmtDate = ts => (ts ? new Date(ts).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const isDesktop = () => matchMedia('(min-width: 900px)').matches;
 const canHover = () => matchMedia('(hover: hover)').matches;
-const isAdmin = () => state.user?.email === ADMIN_EMAIL;
+// Klientská kontrola je jen kosmetika; skutečná práva hlídají pravidla databáze.
+const isAdmin = () => isDemo || state.user?.email === ADMIN_EMAIL;
 const norm = s => String(s || '').toLocaleLowerCase('cs').normalize('NFD').replace(/[̀-ͯ]/g, '');
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
@@ -593,6 +594,7 @@ function endPreview() {
   clearTimeout(inspectHideT);
   state.inspectId = null;
   watchRatings(null, 'inspect');
+  watchPhotos(null, 'inspect');
   if (state.openId && isDesktop()) renderDetail();
   else panelClose();
 }
@@ -601,6 +603,7 @@ function openInspector(id) {
   if (!p) return;
   state.inspectId = id;
   watchRatings(id, 'inspect', () => { if (state.inspectId === id) renderInspector(); });
+  watchPhotos(id, 'inspect', () => { if (state.inspectId === id) renderInspector(); });
   renderInspector();
   $('#inspectorBody').scrollTop = 0;
   panelOpen();
@@ -617,6 +620,7 @@ function renderInspector(swap) {
   body.innerHTML = `<div class="insp${same ? '' : ' swap'}">
     <div class="d-kicker">${[esc(p.type), priceHtml(p), fmtDist(d)].filter(Boolean).join('<span class="sep">·</span>')}</div>
     <h2 class="insp__title">${esc(p.name)}</h2>
+    ${(state.photos?.[p.id] || []).length ? `<div class="insp__photos">${state.photos[p.id].slice(0, 3).filter(x => safePhoto(x.thumb)).map(x => `<button data-photo-open="${esc(x.id)}" aria-label="Zvětšit fotku"><img src="${esc(x.thumb)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
     ${verdictHtml(p)}
     ${(p.taps || []).length ? `<div class="taps taps--sm">${p.taps.map(tapHtml).join('')}</div>` : '<p class="fine">Ceny zatím nikdo nezapsal.</p>'}
     <div class="section__head" style="margin-top:18px"><span class="label">Ohodnoť to</span><span class="muted">${r?.length ? r.length + '× hodnoceno' : 'buď první'}</span></div>
@@ -764,8 +768,11 @@ function renderChips() {
 
 function renderAvatar() {
   const b = $('#meBtn');
-  b.style.setProperty('--c', safeColor(state.profile?.color));
-  b.textContent = initial(state.profile?.name);
+  const p = myProfile();
+  b.style.setProperty('--c', safeColor(p.color));
+  const photo = safePhoto(p.photo);
+  b.classList.toggle('has-photo', !!photo);
+  b.innerHTML = photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : esc(initial(p.name));
 }
 
 function renderBeerSuggestions() {
@@ -980,6 +987,7 @@ function openDetail(id, { push = true } = {}) {
     state.unsubFood?.();
     state.unsubFood = store.onFood(id, f => { state.food = f; renderDetail(); });
     watchRatings(id, 'detail', () => { if (state.openId === id) renderDetail(); });
+    watchPhotos(id, 'detail', () => { if (state.openId === id) renderDetail(); });
   }
   if (isDesktop()) {
     // Seznam zůstává vlevo, detail se otevře vpravo.
@@ -987,6 +995,7 @@ function openDetail(id, { push = true } = {}) {
     clearTimeout(inspectHideT);
     state.inspectId = null;
     watchRatings(null, 'inspect');
+  watchPhotos(null, 'inspect');
     $('#detail').innerHTML = '';
     renderDetail();
     if (!same) $('#inspectorBody').scrollTop = 0;
@@ -1017,6 +1026,7 @@ function closeDetail({ fromHistory = false } = {}) {
   state.unsubFood?.();
   state.unsubFood = null;
   watchRatings(null, 'detail');
+  watchPhotos(null, 'detail');
   const id = state.openId;
   state.openId = null;
   if (isDesktop()) {
@@ -1077,6 +1087,11 @@ function renderDetail() {
     </section>
 
     <section class="section">
+      <div class="section__head"><span class="label">Fotky</span><span class="muted">${(state.photos?.[p.id] || []).length}/${MAX_PHOTOS}</span></div>
+      ${photosHtml(p)}
+    </section>
+
+    <section class="section">
       <div class="section__head"><span class="label">Hodnocení party</span><span class="muted">Klepni na půllitr</span></div>
       ${ratingsHtml(p, state.ratings?.[p.id])}
     </section>
@@ -1101,10 +1116,11 @@ function renderDetail() {
       </details>
     </section>
 
-    <div class="cameo${author.founder ? ' cameo--founder' : ''}">
-      <span class="avatar" style="--c:${safeColor(author.color)}">${esc(initial(author.name))}</span>
+    <button class="cameo${author.founder ? ' cameo--founder' : ''}" data-profile="${esc(p.addedBy)}" aria-label="Profil: ${esc(author.name || 'někdo')}">
+      ${avatarHtml(p.addedBy, '', author)}
       <div class="cameo__text">Na mapu ji přidal(a) <strong>${esc(author.name || 'někdo')}</strong>${author.founder ? ' <em>· zakladatel mapy</em>' : ''}<br>${fmtDate(p.createdAt)}</div>
-    </div>
+      <span class="cameo__go" aria-hidden="true">›</span>
+    </button>
     ${canManage ? `<div class="d-foot"><button class="linkbtn" data-act="move">Upravit polohu</button><button class="linkbtn danger" data-act="delete">Smazat hospodu</button></div>` : ''}
   </article>`;
 
@@ -1445,21 +1461,14 @@ function paintSwatches(container, selected, onPick) {
 
 function openProfileMenu() {
   const menu = $('#profileMenu');
-  const p = state.profile || {};
-  const f = $('#pmForm');
-  f.dataset.color = safeColor(p.color);
-  f.querySelector('[name="name"]').value = p.name || '';
+  const p = myProfile();
   $('#pmName').textContent = p.name || '';
-  const mine = (state.pubs || []).filter(x => x.addedBy === state.user?.uid).length;
-  $('#pmStats').textContent = `${mine} ${plural(mine, 'přidaná hospoda', 'přidané hospody', 'přidaných hospod')}`;
-  const av = $('#pmAvatar');
-  av.style.setProperty('--c', safeColor(p.color));
-  av.textContent = initial(p.name);
-  paintSwatches($('#pmSwatches'), f.dataset.color, c => {
-    f.dataset.color = c;
-    av.style.setProperty('--c', c);
-  });
-  $('#checkBtn').hidden = !(isAdmin() || isDemo);
+  const st = statsFor(state.user?.uid);
+  $('#pmStats').textContent = `${st.pubs} ${plural(st.pubs, 'přidaná hospoda', 'přidané hospody', 'přidaných hospod')}`;
+  const r = rankFor(st.points);
+  $('#pmRank').innerHTML = `<span>${r.icon} ${esc(r.name)}</span><div class="progress"><i style="width:${Math.round(r.progress * 100)}%"></i></div>`;
+  $('#pmAvatar').outerHTML = avatarHtml(state.user?.uid, 'avatar--lg', p).replace('<span class="avatar', '<span id="pmAvatar" class="avatar');
+  $('#adminBtn').hidden = !isAdmin();
   menu.classList.remove('closing');
   menu.hidden = false;
   $('#meBtn').setAttribute('aria-expanded', 'true');
@@ -1499,6 +1508,399 @@ function openOnboarding(user) {
 }
 
 /* =========================================================
+   Lidé: profilovky, hodnosti, odznaky
+   ========================================================= */
+const NAME_COOLDOWN = 30 * 86400000; // přezdívka max 1× za 30 dní
+const RANKS = [
+  { min: 0, name: 'Nováček u výčepu', icon: '🌱' },
+  { min: 10, name: 'Štamgast', icon: '🍺' },
+  { min: 40, name: 'Pivní průzkumník', icon: '🧭' },
+  { min: 100, name: 'Kvalitní přispěvatel', icon: '⭐' },
+  { min: 250, name: 'Legenda hospod', icon: '👑' },
+];
+const POINTS = { pub: 10, verify: 3, rating: 2, food: 2 };
+const ACHIEVEMENTS = [
+  { icon: '🍺', name: 'První hospoda', desc: 'Přidej první hospodu', test: s => s.pubs >= 1 },
+  { icon: '🗺️', name: 'Kartograf', desc: 'Přidej 5 hospod', test: s => s.pubs >= 5 },
+  { icon: '🏆', name: 'Legenda', desc: 'Přidej 15 hospod', test: s => s.pubs >= 15 },
+  { icon: '✅', name: 'Ověřovač', desc: 'Ověř ceny ve 3 cizích hospodách', test: s => s.verified >= 3 },
+  { icon: '⭐', name: 'Kritik', desc: 'Ohodnoť 5 hospod', test: s => s.rated >= 5 },
+  { icon: '🍽️', name: 'Labužník', desc: 'Zapiš 3 jídla', test: s => s.foods >= 3 },
+  { icon: '🏅', name: 'Zakladatel', desc: 'Položil základy mapy', test: (s, p) => !!p.founder, secret: true },
+  { icon: '👑', name: 'Majitel', desc: 'Spravuje Pivní mapu', test: (s, p) => p.role === 'owner', secret: true },
+];
+
+// Bezpečná profilovka: jen zmenšený obrázek uložený u nás, nebo fotka z Google účtu.
+const safePhoto = u => (typeof u === 'string'
+  && (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u) || /^https:\/\/lh3\.googleusercontent\.com\/[^"'\s<>()]+$/.test(u)) ? u : '');
+function avatarHtml(uid, cls = '', profile) {
+  const p = profile || profileOf(uid);
+  const photo = safePhoto(p.photo);
+  return `<span class="avatar ${cls}${photo ? ' has-photo' : ''}" style="--c:${safeColor(p.color)}">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : esc(initial(p.name))}</span>`;
+}
+
+let globalStats = null;
+async function loadGlobalStats(force) {
+  if (globalStats && !force && Date.now() - globalStats.at < 60000) return globalStats;
+  const [ratings, food] = await Promise.all([store.getAllRatings().catch(() => []), store.getAllFood().catch(() => [])]);
+  globalStats = { ratings, food, at: Date.now() };
+  return globalStats;
+}
+function statsFor(uid) {
+  const all = state.pubs || [];
+  const pubList = all.filter(p => p.addedBy === uid).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const verified = all.filter(p => p.verifiedBy === uid && p.addedBy !== uid).length;
+  const rated = globalStats ? globalStats.ratings.filter(r => r.uid === uid && RATINGS.some(c => r[c.key])).length : 0;
+  const foods = globalStats ? globalStats.food.filter(f => f.by === uid).length : 0;
+  const points = pubList.length * POINTS.pub + verified * POINTS.verify + rated * POINTS.rating + foods * POINTS.food;
+  return { pubs: pubList.length, pubList, verified, rated, foods, points };
+}
+function rankFor(points) {
+  let r = RANKS[0];
+  for (const x of RANKS) if (points >= x.min) r = x;
+  const next = RANKS.find(x => x.min > points);
+  return { ...r, next, progress: next ? (points - r.min) / (next.min - r.min) : 1 };
+}
+const myProfile = () => ({ ...profileOf(state.user?.uid), ...state.profile });
+function nameLockLeft(p) {
+  if (isAdmin() || !p.nameChangedAt) return 0;
+  return Math.max(0, p.nameChangedAt + NAME_COOLDOWN - Date.now());
+}
+
+// Zmenšení obrázku v prohlížeči (fotka z telefonu má klidně 5 MB, do databáze jdou desítky kB).
+async function compressImage(file, maxSide, maxChars) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch {
+    src = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+  }
+  const w = src.width, h = src.height, k = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(src, 0, 0, c.width, c.height);
+  let q = 0.84, url;
+  do { url = c.toDataURL('image/jpeg', q); q -= 0.08; } while (url.length > maxChars && q > 0.3);
+  if (url.length > maxChars) throw Object.assign(new Error('too-big'), { code: 'too-big' });
+  return url;
+}
+async function compressSquare(file, side, maxChars) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const m = Math.min(bmp.width, bmp.height);
+  const c = document.createElement('canvas');
+  c.width = c.height = side;
+  c.getContext('2d').drawImage(bmp, (bmp.width - m) / 2, (bmp.height - m) / 2, m, m, 0, 0, side, side);
+  let q = 0.85, url;
+  do { url = c.toDataURL('image/jpeg', q); q -= 0.1; } while (url.length > maxChars && q > 0.3);
+  return url;
+}
+
+/* ---------- Profilová stránka ---------- */
+async function openProfilePage(uid) {
+  closeProfileMenu();
+  state.page = 'profile';
+  state.pageUid = uid;
+  renderProfilePage();
+  openModal('page');
+  $('#pageBody').scrollTop = 0;
+  await loadGlobalStats();
+  if (state.page === 'profile' && state.pageUid === uid) renderProfilePage(true);
+}
+
+function renderProfilePage(keepForm) {
+  const uid = state.pageUid;
+  const own = uid === state.user?.uid;
+  const p = own ? myProfile() : profileOf(uid);
+  const st = statsFor(uid);
+  const rank = rankFor(st.points);
+  const ach = ACHIEVEMENTS.filter(a => !a.secret || a.test(st, p));
+  const lock = own ? nameLockLeft(p) : 0;
+  const draft = keepForm && $('#profEdit') ? Object.fromEntries(new FormData($('#profEdit'))) : null;
+
+  $('#pageBody').innerHTML = `<article class="prof">
+    <header class="prof__hero" style="--c:${safeColor(p.color)}">
+      <div class="prof__avatar">
+        ${avatarHtml(uid, 'avatar--xl', p)}
+        ${own ? `<label class="prof__cam" title="Změnit profilovou fotku" aria-label="Změnit profilovou fotku"><input type="file" accept="image/*" id="avatarInput" hidden>📷</label>` : ''}
+      </div>
+      <h2 class="prof__name">${esc(p.name || 'Neznámý')}</h2>
+      <div class="prof__rank">${rank.icon} ${esc(rank.name)}${p.role === 'owner' ? ' <span class="prof__owner">Majitel</span>' : ''}${p.founder ? ' <span class="prof__owner">Zakladatel</span>' : ''}</div>
+      ${p.bio ? `<p class="prof__bio">${esc(p.bio)}</p>` : own ? '<p class="prof__bio muted">Bio zatím prázdné. Napiš o sobě pár slov níž.</p>' : ''}
+      <div class="prof__level">
+        <div class="progress"><i style="width:${Math.round(rank.progress * 100)}%"></i></div>
+        <span>${st.points} b. · ${rank.next ? `do „${esc(rank.next.name)}“ chybí ${rank.next.min - st.points} b.` : 'nejvyšší hodnost'}</span>
+      </div>
+      <p class="fine">${st.pubs === 0 ? 'Zatím nepřidal(a) žádnou hospodu. ' : ''}${p.createdAt ? 'Na mapě od ' + fmtDate(p.createdAt) : ''}</p>
+    </header>
+
+    <div class="stats">
+      <div class="stat"><b>${st.pubs}</b><span>${plural(st.pubs, 'hospoda', 'hospody', 'hospod')}</span></div>
+      <div class="stat"><b>${st.verified}</b><span>ověření</span></div>
+      <div class="stat"><b>${globalStats ? st.rated : '…'}</b><span>hodnocení</span></div>
+      <div class="stat"><b>${globalStats ? st.foods : '…'}</b><span>${plural(st.foods, 'jídlo', 'jídla', 'jídel')}</span></div>
+    </div>
+    <p class="fine prof__points">Body: hospoda ${POINTS.pub}, ověření ceny ${POINTS.verify}, hodnocení ${POINTS.rating}, jídlo ${POINTS.food}.</p>
+
+    <section class="section">
+      <div class="section__head"><span class="label">Odznaky</span><span class="muted">${ach.filter(a => a.test(st, p)).length}/${ach.length}</span></div>
+      <div class="ach">${ach.map((a, i) => {
+        const ok = a.test(st, p);
+        return `<div class="ach__item${ok ? ' on' : ''}" style="animation-delay:${i * 30}ms" title="${esc(a.desc)}"><span class="ach__icon">${a.icon}</span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div>`;
+      }).join('')}</div>
+    </section>
+
+    <section class="section">
+      <div class="section__head"><span class="label">${own ? 'Moje hospody' : 'Přidané hospody'}</span><span class="muted">${st.pubs}</span></div>
+      ${st.pubList.length ? `<div class="minilist">${st.pubList.slice(0, 30).map(x => `<button class="minilist__item" data-open-pub="${esc(x.id)}"><span>${esc(x.name)}</span><span class="muted">${esc(x.type)}${priceHtml(x) ? ' · ' + priceHtml(x) : ''}</span></button>`).join('')}</div>`
+        : `<p class="fine">${own ? 'Zatím žádná. Klepni na „Přidat hospodu“ a staň se štamgastem.' : 'Zatím žádná.'}</p>`}
+    </section>
+
+    ${own ? `<section class="section">
+      <div class="section__head"><span class="label">Upravit profil</span></div>
+      <form id="profEdit" class="stack">
+        <label class="field"><span class="label">Přezdívka</span>
+          <input class="input" name="name" maxlength="24" required value="${esc(draft?.name ?? p.name ?? '')}"${lock ? ' readonly' : ''} autocomplete="nickname">
+          <span class="fine">${lock ? `Přezdívku můžeš znovu změnit za ${Math.ceil(lock / 86400000)} ${plural(Math.ceil(lock / 86400000), 'den', 'dny', 'dní')}.` : 'Přezdívku jde měnit nejvýš jednou za 30 dní.'}</span>
+        </label>
+        <label class="field"><span class="label">Bio</span>
+          <textarea class="input" name="bio" maxlength="160" rows="3" placeholder="Co piješ, kam chodíš, čím jsi proslul(a)…">${esc(draft?.bio ?? p.bio ?? '')}</textarea>
+          <span class="fine" id="bioCount">${(draft?.bio ?? p.bio ?? '').length}/160</span>
+        </label>
+        <div class="field"><span class="label">Barva na mapě</span><div class="swatches" id="profSwatches"></div></div>
+        <div class="field"><span class="label">Profilová fotka</span>
+          <div class="row row--wrap">
+            <label class="btn btn--ghost"><input type="file" accept="image/*" id="avatarInput2" hidden>Nahrát fotku</label>
+            ${safePhoto(state.user?.photo) ? '<button type="button" class="btn btn--ghost" data-photo="google">Fotka z Google</button>' : ''}
+            ${safePhoto(p.photo) ? '<button type="button" class="btn btn--ghost" data-photo="remove">Odebrat</button>' : ''}
+          </div>
+        </div>
+        <button class="btn btn--big">Uložit profil</button>
+      </form>
+    </section>
+    <div class="prof__foot">
+      ${isAdmin() ? '<button class="btn btn--ghost" data-go="admin">👑 Správa webu</button>' : ''}
+      <button class="linkbtn" data-go="logout">Odhlásit se</button>
+    </div>` : ''}
+  </article>`;
+
+  if (own) {
+    const f = $('#profEdit');
+    f.dataset.color = safeColor(draft?.color || p.color);
+    paintSwatches($('#profSwatches'), f.dataset.color, c => { f.dataset.color = c; });
+    f.bio.addEventListener('input', () => { $('#bioCount').textContent = `${f.bio.value.length}/160`; });
+  }
+}
+
+async function saveProfilePage(e) {
+  e.preventDefault();
+  const f = e.target;
+  const p = myProfile();
+  const name = f.name.value.trim();
+  const data = { name, bio: f.bio.value.trim().slice(0, 160), color: safeColor(f.dataset.color) };
+  if (!name) return;
+  if (name !== p.name) {
+    if (nameLockLeft(p)) { toast('Přezdívku teď ještě změnit nejde.'); return; }
+    data.nameChangedAt = Date.now();
+  }
+  if (isAdmin()) data.role = 'owner';
+  try {
+    await store.saveProfile(state.user.uid, data);
+    state.profile = { ...state.profile, ...data };
+    state.profiles[state.user.uid] = { ...profileOf(state.user.uid), ...data };
+    renderAvatar();
+    render();
+    renderProfilePage();
+    haptic(10);
+    toast('Profil uložen.');
+  } catch (err) { fail(err); }
+}
+
+async function setAvatar(file) {
+  if (!file) return;
+  try {
+    const photo = await compressSquare(file, 256, 60000);
+    await applyAvatar(photo);
+  } catch (err) { console.error(err); toast('Tenhle obrázek se nepovedlo načíst.'); }
+}
+async function applyAvatar(photo) {
+  await store.saveProfile(state.user.uid, { photo });
+  state.profile = { ...state.profile, photo };
+  state.profiles[state.user.uid] = { ...profileOf(state.user.uid), photo };
+  renderAvatar();
+  if (state.page === 'profile') renderProfilePage(true);
+  toast(photo ? 'Profilovka nastavena.' : 'Profilovka odebrána.');
+}
+
+/* =========================================================
+   Fotky hospod
+   ========================================================= */
+const MAX_PHOTOS = 6;
+function watchPhotos(pubId, slot, onChange) {
+  ratingSubs['ph-' + slot]?.();
+  ratingSubs['ph-' + slot] = null;
+  if (!pubId) return;
+  ratingSubs['ph-' + slot] = store.onPhotos(pubId, list => {
+    (state.photos ||= {})[pubId] = list;
+    onChange();
+  });
+}
+const gmapsPlace = p => `https://www.google.com/maps/search/${encodeURIComponent(p.name)}/@${p.lat},${p.lng},18z`;
+const streetView = p => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lng}`;
+
+function photosHtml(p) {
+  const photos = (state.photos?.[p.id] || []).filter(x => safePhoto(x.thumb));
+  const canAdd = photos.length < MAX_PHOTOS;
+  return `<div class="gallery${photos.length ? '' : ' gallery--empty'}">
+    ${photos.map((x, i) => `<button class="gallery__item" data-photo-open="${esc(x.id)}" style="animation-delay:${i * 40}ms" aria-label="Zvětšit fotku"><img src="${esc(x.thumb)}" alt="Fotka ${esc(p.name)}" loading="lazy"></button>`).join('')}
+    ${canAdd ? `<label class="gallery__add" title="Přidat fotku"><input type="file" accept="image/*" data-photo-add="${esc(p.id)}" hidden><span>📷</span><small>${photos.length ? 'Přidat' : 'Přidat první fotku'}</small></label>` : ''}
+  </div>
+  <div class="links">
+    <a href="${gmapsPlace(p)}" target="_blank" rel="noopener">Fotky na Google Mapách ↗</a>
+    <a href="${streetView(p)}" target="_blank" rel="noopener">Jak to vypadá zvenku ↗</a>
+  </div>`;
+}
+
+async function addPubPhoto(input) {
+  const file = input.files?.[0];
+  const pubId = input.dataset.photoAdd;
+  input.value = '';
+  if (!file || !pubId) return;
+  const label = input.closest('.gallery__add');
+  label?.classList.add('busy');
+  try {
+    const [thumb, full] = await Promise.all([compressImage(file, 420, 45000), compressImage(file, 1400, 380000)]);
+    await store.addPhoto(pubId, { thumb, full, by: state.user.uid, at: Date.now() });
+    haptic([10, 40, 10]);
+    toast('Fotka přidána. Díky!');
+  } catch (err) {
+    console.error(err);
+    toast(err.code === 'too-big' ? 'Fotka je moc velká, zkus jinou.' : 'Fotku se nepovedlo nahrát.');
+  } finally { label?.classList.remove('busy'); }
+}
+
+async function openLightbox(pubId, photoId) {
+  const list = state.photos?.[pubId] || [];
+  let i = Math.max(0, list.findIndex(x => x.id === photoId));
+  const box = $('#lightbox');
+  const show = async () => {
+    const ph = list[i];
+    if (!ph) return;
+    const img = $('#lbImg');
+    img.src = safePhoto(ph.thumb);
+    img.classList.add('loading');
+    const pr = profileOf(ph.by);
+    $('#lbMeta').innerHTML = `${avatarHtml(ph.by, 'avatar--xs')} ${esc(pr.name || 'někdo')} · ${ago(ph.at)} · ${i + 1}/${list.length}`;
+    $('#lbDel').hidden = !(ph.by === state.user?.uid || isAdmin());
+    $('#lbPrev').hidden = $('#lbNext').hidden = list.length < 2;
+    const full = safePhoto(await store.getPhotoFull(pubId, ph.id).catch(() => null));
+    if (list[i] === ph && full) img.src = full;
+    img.classList.remove('loading');
+  };
+  box._step = d => { i = (i + d + list.length) % list.length; show(); };
+  box._del = async () => {
+    const ph = list[i];
+    if (!ph || !(await confirmDialog('Smazat tuhle fotku?'))) return;
+    await store.deletePhoto(pubId, ph.id);
+    closeModal('lightbox');
+    toast('Fotka smazána.');
+  };
+  await show();
+  openModal('lightbox');
+}
+
+/* =========================================================
+   Správa webu (jen majitel)
+   ========================================================= */
+async function openAdmin(tab) {
+  if (!isAdmin()) return;
+  closeProfileMenu();
+  state.page = 'admin';
+  state.adminTab = tab || state.adminTab || 'overview';
+  renderAdmin();
+  openModal('page');
+  $('#pageBody').scrollTop = 0;
+  await loadGlobalStats(true);
+  if (state.page === 'admin') renderAdmin();
+}
+
+function renderAdmin() {
+  const tab = state.adminTab;
+  const pubs = state.pubs || [];
+  const people = Object.entries(state.profiles).map(([uid, p]) => ({ uid, ...p, st: statsFor(uid) }))
+    .sort((a, b) => b.st.points - a.st.points);
+  const q = norm(state.adminQ || '');
+  const tabs = [['overview', 'Přehled'], ['people', 'Lidé'], ['pubs', 'Hospody'], ['tools', 'Nástroje']];
+  let body = '';
+  if (tab === 'overview') {
+    const recent = [...pubs].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 6);
+    const verified = [...pubs].filter(p => p.verifiedAt).sort((a, b) => b.verifiedAt - a.verifiedAt).slice(0, 6);
+    body = `<div class="stats">
+        <div class="stat"><b>${pubs.length}</b><span>hospod</span></div>
+        <div class="stat"><b>${people.length}</b><span>lidí</span></div>
+        <div class="stat"><b>${globalStats ? globalStats.ratings.length : '…'}</b><span>hodnotitelů</span></div>
+        <div class="stat"><b>${globalStats ? globalStats.food.length : '…'}</b><span>jídel</span></div>
+      </div>
+      <section class="section"><div class="section__head"><span class="label">Nově přidané</span></div>
+        <div class="minilist">${recent.map(p => `<button class="minilist__item" data-open-pub="${esc(p.id)}"><span>${esc(p.name)}</span><span class="muted">${esc(nameOf(p.addedBy))} · ${ago(p.createdAt)}</span></button>`).join('')}</div></section>
+      <section class="section"><div class="section__head"><span class="label">Naposledy ověřené</span></div>
+        <div class="minilist">${verified.map(p => `<button class="minilist__item" data-open-pub="${esc(p.id)}"><span>${esc(p.name)}</span><span class="muted">${esc(nameOf(p.verifiedBy))} · ${ago(p.verifiedAt)}</span></button>`).join('')}</div></section>
+      <section class="section"><div class="section__head"><span class="label">Žebříček party</span></div>
+        <div class="minilist">${people.slice(0, 8).map((x, i) => `<button class="minilist__item" data-profile="${esc(x.uid)}"><span>${i + 1}. ${esc(x.name || '?')}</span><span class="muted">${rankFor(x.st.points).icon} ${x.st.points} b.</span></button>`).join('')}</div></section>`;
+  } else if (tab === 'people') {
+    body = `<div class="minilist">${people.map(x => `<div class="admin-row">
+        <div class="admin-row__main" data-profile="${esc(x.uid)}">${avatarHtml(x.uid)}<div><b>${esc(x.name || '?')}</b><span class="muted">${rankFor(x.st.points).name} · ${x.st.pubs} ${plural(x.st.pubs, 'hospoda', 'hospody', 'hospod')}${x.createdAt ? ' · od ' + fmtDate(x.createdAt) : ''}</span>${x.bio ? `<span class="muted">„${esc(x.bio)}“</span>` : ''}</div></div>
+        <div class="admin-row__acts">
+          ${x.nameChangedAt ? `<button class="btn btn--ghost" data-admin="unlock" data-uid="${esc(x.uid)}">Povolit změnu přezdívky</button>` : ''}
+          ${safePhoto(x.photo) ? `<button class="btn btn--ghost" data-admin="nophoto" data-uid="${esc(x.uid)}">Odebrat fotku</button>` : ''}
+          ${x.bio ? `<button class="btn btn--ghost" data-admin="nobio" data-uid="${esc(x.uid)}">Smazat bio</button>` : ''}
+        </div>
+      </div>`).join('')}</div>`;
+  } else if (tab === 'pubs') {
+    const list = pubs.filter(p => !q || norm(p.name).includes(q) || norm(nameOf(p.addedBy)).includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name, 'cs'));
+    body = `<input class="input" id="adminQ" placeholder="Hledat hospodu nebo autora" value="${esc(state.adminQ || '')}" autocomplete="off">
+      <p class="fine" style="margin:8px 2px">${list.length} z ${pubs.length}</p>
+      <div class="minilist">${list.map(p => `<div class="admin-row">
+        <div class="admin-row__main" data-open-pub="${esc(p.id)}"><div><b>${esc(p.name)}</b><span class="muted">${esc(p.type)} · ${esc(nameOf(p.addedBy))} · ${fmtDate(p.createdAt)}</span></div></div>
+        <div class="admin-row__acts"><button class="btn btn--ghost" data-open-pub="${esc(p.id)}">Otevřít</button><button class="btn btn--danger" data-admin="delpub" data-id="${esc(p.id)}">Smazat</button></div>
+      </div>`).join('')}</div>`;
+  } else {
+    body = `<div class="stack">
+      <button class="btn btn--ghost" data-admin="check">Zkontrolovat polohy hospod (OpenStreetMap)</button>
+      <a class="btn btn--ghost" href="import.html">Stránka pro import hospod</a>
+      <p class="fine">Mapu teď vidí každý přihlášený Google účet. Uzavřít ji jen pro partu jde seznamem e-mailů v pravidlech databáze.</p>
+    </div>`;
+  }
+  $('#pageBody').innerHTML = `<div class="admin">
+    <h2 class="h-title">👑 Správa webu</h2>
+    <p class="muted" style="margin:4px 0 14px">Přihlášen(a) jako ${esc(state.user?.email || '')}</p>
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button class="chip chip--flat" role="tab" aria-selected="${tab === k}" aria-pressed="${tab === k}" data-tab="${k}">${l}</button>`).join('')}</div>
+    <div class="admin__body">${body}</div>
+  </div>`;
+  if (tab === 'pubs') {
+    const inp = $('#adminQ');
+    inp.oninput = debounce(() => { state.adminQ = inp.value; renderAdmin(); const n = $('#adminQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200);
+  }
+}
+
+async function adminAction(btn) {
+  const act = btn.dataset.admin, uid = btn.dataset.uid, id = btn.dataset.id;
+  try {
+    if (act === 'unlock') await store.saveProfile(uid, { nameChangedAt: 0 });
+    if (act === 'nophoto') await store.saveProfile(uid, { photo: '' });
+    if (act === 'nobio') await store.saveProfile(uid, { bio: '' });
+    if (act === 'delpub') {
+      const p = pubById(id);
+      if (!p || !(await confirmDialog(`Smazat „${p.name}“ z mapy?`))) return;
+      if (state.openId === id) closeDetail();
+      await store.deletePub(id);
+    }
+    if (act === 'check') { closeModal('page'); checkPositions(); return; }
+    toast('Hotovo.');
+  } catch (err) { fail(err); }
+}
+
+/* =========================================================
    Modály
    ========================================================= */
 let lastFocus;
@@ -1514,6 +1916,7 @@ function openModal(id) {
 }
 function closeModal(id) {
   $('#' + id).classList.remove('open');
+  if (id === 'page') state.page = null;
   lastFocus?.focus?.({ preventScroll: true });
 }
 function confirmDialog(text, okLabel = 'Smazat') {
@@ -1530,10 +1933,41 @@ function confirmDialog(text, okLabel = 'Smazat') {
 /* =========================================================
    Události
    ========================================================= */
+function bindPages() {
+  const page = $('#page');
+  page.addEventListener('click', e => {
+    const t = e.target;
+    const pub = t.closest('[data-open-pub]');
+    if (pub) { closeModal('page'); openDetail(pub.dataset.openPub); return; }
+    const prof = t.closest('[data-profile]');
+    if (prof) { openProfilePage(prof.dataset.profile); return; }
+    const tab = t.closest('[data-tab]');
+    if (tab) { state.adminTab = tab.dataset.tab; renderAdmin(); $('#pageBody').scrollTop = 0; return; }
+    const adm = t.closest('[data-admin]');
+    if (adm) { adminAction(adm); return; }
+    const go = t.closest('[data-go]');
+    if (go?.dataset.go === 'admin') { openAdmin(); return; }
+    if (go?.dataset.go === 'logout') { closeModal('page'); store.signOut().catch(fail); return; }
+    const ph = t.closest('[data-photo]');
+    if (ph) { applyAvatar(ph.dataset.photo === 'google' ? safePhoto(state.user?.photo) : '').catch(fail); return; }
+    if (t.closest('[data-close]')) closeModal('page');
+  });
+  page.addEventListener('change', e => { if (e.target.matches('#avatarInput, #avatarInput2')) setAvatar(e.target.files?.[0]); });
+  page.addEventListener('submit', e => { if (e.target.id === 'profEdit') saveProfilePage(e); });
+  const lb = $('#lightbox');
+  lb.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal('lightbox'); });
+  $('#lbPrev').onclick = () => lb._step?.(-1);
+  $('#lbNext').onclick = () => lb._step?.(1);
+  $('#lbDel').onclick = () => lb._del?.();
+  lb.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') lb._step?.(-1); if (e.key === 'ArrowRight') lb._step?.(1); });
+  let sx = null;
+  lb.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+  lb.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 50) lb._step?.(dx < 0 ? 1 : -1); sx = null; });
+}
+
 function bindUi() {
   $('#loginBtn').onclick = () => store?.signIn().catch(fail);
   $('#logoutBtn').onclick = () => { closeProfileMenu(); store.signOut().catch(fail); };
-  $('#checkBtn').onclick = () => checkPositions();
   $('#installBtn').onclick = async () => {
     const pr = state.installPrompt;
     if (!pr) return;
@@ -1545,16 +1979,9 @@ function bindUi() {
   };
   $('#checker').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal('checker'); });
   $('#meBtn').onclick = e => { e.stopPropagation(); $('#profileMenu').hidden ? openProfileMenu() : closeProfileMenu(); };
-  $('#pmForm').onsubmit = async e => {
-    e.preventDefault();
-    const f = e.target;
-    try {
-      if (await saveProfile(f.querySelector('[name="name"]').value, f.dataset.color, false)) {
-        closeProfileMenu();
-        toast('Profil uložen.');
-      }
-    } catch (err) { fail(err); }
-  };
+  $('#profileBtn').onclick = () => openProfilePage(state.user.uid);
+  $('#adminBtn').onclick = () => openAdmin();
+  bindPages();
   document.addEventListener('pointerdown', e => {
     if (!$('#profileMenu').hidden && !e.target.closest('#profileMenu, #meBtn')) closeProfileMenu();
   });
@@ -1624,6 +2051,10 @@ function bindUi() {
   $('#editForm').onsubmit = saveEditor;
 
   const onDetailClick = async e => {
+    const ph = e.target.closest('[data-photo-open]');
+    if (ph) { openLightbox(e.target.closest('.insp') ? state.inspectId : state.openId, ph.dataset.photoOpen); return; }
+    const prof = e.target.closest('[data-profile]');
+    if (prof) { openProfilePage(prof.dataset.profile); return; }
     const rb = e.target.closest('[data-rate]');
     if (rb) { rate(rb); return; }
     const v = e.target.closest('[data-verdict]');
@@ -1672,6 +2103,7 @@ function bindUi() {
     }
   };
   $('#detail').addEventListener('click', onDetailClick);
+  for (const el of [$('#detail'), $('#inspectorBody')]) el.addEventListener('change', e => { if (e.target.matches('[data-photo-add]')) addPubPhoto(e.target); });
   $('#inspectorBody').addEventListener('click', onDetailClick);
 
   const onFoodSubmit = async e => {

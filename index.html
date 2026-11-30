@@ -30,7 +30,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="icon.svg" alt="" width="84" height="84"><span>Pivní mapa</span></div>
@@ -61,13 +61,10 @@
           <span class="muted" id="pmStats"></span>
         </div>
       </div>
-      <form id="pmForm" class="stack">
-        <label class="field"><span class="label">Přezdívka</span><input class="input" name="name" maxlength="24" required autocomplete="nickname"></label>
-        <div class="field"><span class="label">Tvoje barva</span><div class="swatches" id="pmSwatches"></div></div>
-        <button class="btn">Uložit</button>
-      </form>
+      <div class="pm-rank" id="pmRank"></div>
+      <button class="btn" id="profileBtn">Můj profil</button>
+      <button class="btn btn--ghost" id="adminBtn" hidden>👑 Správa webu</button>
       <button class="btn btn--ghost" id="installBtn" hidden>Přidat Pivní mapu na plochu</button>
-      <button class="btn btn--ghost" id="checkBtn" hidden>Zkontrolovat polohy hospod</button>
       <button class="linkbtn" id="logoutBtn">Odhlásit se</button>
     </div>
   </header>
@@ -187,10 +184,30 @@
     </div>
   </div>
 
+  <!-- Stránka (profil / správa webu): na mobilu přes celou obrazovku, na počítači šuplík zprava -->
+  <div class="modal modal--page" id="page">
+    <div class="modal__backdrop" data-close></div>
+    <div class="page__card" role="dialog" aria-modal="true" aria-label="Stránka">
+      <button class="iconbtn page__close" data-close aria-label="Zavřít">✕</button>
+      <div class="page__body" id="pageBody"></div>
+    </div>
+  </div>
+
+  <!-- Prohlížeč fotek -->
+  <div class="modal modal--lightbox" id="lightbox">
+    <div class="modal__backdrop" data-close></div>
+    <figure class="lb" role="dialog" aria-modal="true" aria-label="Fotka">
+      <img id="lbImg" alt="Fotka hospody">
+      <button class="iconbtn lb__nav lb__prev" id="lbPrev" aria-label="Předchozí">‹</button>
+      <button class="iconbtn lb__nav lb__next" id="lbNext" aria-label="Další">›</button>
+      <figcaption class="lb__bar"><span id="lbMeta"></span><button class="linkbtn danger" id="lbDel" hidden>Smazat</button><button class="iconbtn" data-close data-autofocus aria-label="Zavřít">✕</button></figcaption>
+    </figure>
+  </div>
+
   <datalist id="beers"></datalist>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=17"></script>
+  <script type="module" src="app.js?v=18"></script>
 </body>
 </html>

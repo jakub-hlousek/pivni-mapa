@@ -20,7 +20,7 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email == 'tohlejekuba@gmail.com';
     }
 
-    // Kdo smí vystupovat jako autor: sám za sebe, správce i za Šimona.
+    // Kdo smí vystupovat jako autor hospody: sám za sebe, správce i za Šimona.
     function asAuthor(uid) {
       return uid == request.auth.uid || (admin() && uid == 'simon');
     }
@@ -38,15 +38,51 @@ service cloud.firestore {
       return !(key in d) || (d[key] is int && d[key] >= 1 && d[key] <= 5);
     }
 
+    // Profilovka: zmenšený obrázek uložený u nás (max ~70 kB), fotka z Google účtu, nebo nic.
+    function okPhoto(v) {
+      return v == ''
+        || (v is string && v.size() <= 70000 && v.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'))
+        || (v is string && v.size() <= 600 && v.matches('^https://lh3[.]googleusercontent[.]com/[^"<> ]+$'));
+    }
+    // Čas zapsaný klientem musí sedět na čas serveru (±5 min), jinak by šel limit obejít.
+    function nowish(t) {
+      return t is int && t > request.time.toMillis() - 300000 && t < request.time.toMillis() + 300000;
+    }
+    // Přezdívka max 1× za 30 dní. Správce bez omezení (a smí limit lidem zrušit).
+    function nameRuleOk(d) {
+      return admin()
+        || (d.name == resource.data.name
+            && d.get('nameChangedAt', 0) == resource.data.get('nameChangedAt', 0))
+        || (d.name != resource.data.name
+            && request.time.toMillis() - resource.data.get('nameChangedAt', 0) > 2592000000
+            && nowish(d.get('nameChangedAt', null)));
+    }
+
     match /profiles/{uid} {
       allow read: if member();
-      // Odznak „zakladatel“ smí nastavit jen správce (Šimonův profil).
-      allow write: if member() && asAuthor(uid)
+      // Svůj profil upravuje každý sám, správce smí do všech (reset přezdívky, smazání fotky).
+      // Odznaky „zakladatel“ a „majitel“ nastavuje jen správce.
+      allow create, update: if member() && (uid == request.auth.uid || admin())
+        && request.resource.data.keys().hasOnly(['name', 'color', 'createdAt', 'founder', 'bio', 'photo', 'nameChangedAt', 'role'])
         && okText(request.resource.data.name, 24)
         && request.resource.data.name.size() > 0
         && okOptText(request.resource.data, 'color', 9)
+        && okOptText(request.resource.data, 'bio', 160)
+        && (!('photo' in request.resource.data) || okPhoto(request.resource.data.photo))
         && okTime(request.resource.data, 'createdAt')
-        && (admin() || !('founder' in request.resource.data) || request.resource.data.founder == resource.data.founder);
+        && okTime(request.resource.data, 'nameChangedAt')
+        && (admin() || request.resource.data.get('founder', null) == (resource == null ? null : resource.data.get('founder', null)))
+        && (admin() || request.resource.data.get('role', null) == (resource == null ? null : resource.data.get('role', null)))
+        && (resource == null || nameRuleOk(request.resource.data));
+      allow delete: if admin();
+    }
+
+    // Statistiky do profilů a správy webu: čtení hodnocení a jídel napříč hospodami.
+    match /{path=**}/ratings/{uid} {
+      allow read: if member();
+    }
+    match /{path=**}/food/{foodId} {
+      allow read: if member();
     }
 
     function okPub(d) {
@@ -87,6 +123,28 @@ service cloud.firestore {
           && okStar(request.resource.data, 'pipe') && okStar(request.resource.data, 'service')
           && okStar(request.resource.data, 'foam') && okStar(request.resource.data, 'vibe')
           && okStar(request.resource.data, 'wc') && okTime(request.resource.data, 'at');
+      }
+
+      // Fotky od party: lehký náhled pro galerii, plné rozlišení zvlášť (stáhne se až při zvětšení).
+      match /photos/{photoId} {
+        allow read: if member();
+        allow create: if member()
+          && request.resource.data.keys().hasOnly(['thumb', 'by', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.thumb is string && request.resource.data.thumb.size() <= 60000
+          && request.resource.data.thumb.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')
+          && okTime(request.resource.data, 'at');
+        allow delete: if member() && (resource.data.by == request.auth.uid || admin());
+      }
+      match /photosFull/{photoId} {
+        allow read: if member();
+        allow create: if member()
+          && request.resource.data.keys().hasOnly(['data', 'by', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.data is string && request.resource.data.data.size() <= 400000
+          && request.resource.data.data.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')
+          && okTime(request.resource.data, 'at');
+        allow delete: if member() && (resource.data.by == request.auth.uid || admin());
       }
 
       match /food/{foodId} {
