@@ -1,4 +1,5 @@
-import { createStore, isDemo } from './store.js?v=15';
+/*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
+import { createStore, isDemo } from './store.js?v=16';
 
 /* =========================================================
    Nastavení
@@ -181,7 +182,7 @@ function watchRatings(pubId, slot, onChange) {
    ========================================================= */
 const state = {
   user: null, profile: null, profiles: {}, pubs: null, food: [],
-  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, sort: 'near' }, friends: [], chats: [], bans: new Map(),
+  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false, sort: 'near' }, friends: [], chats: [], bans: new Map(), presence: new Map(),
   mapMode: 'names', openId: null, hoverId: null, unsubFood: null, editing: null,
   placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
@@ -327,6 +328,9 @@ const ICON = {
    Start
    ========================================================= */
 async function boot() {
+  initHistory();
+  console.log('%czaplout%c  © 2026 truffyx · všechna práva vyhrazena · kód není volně k použití',
+    'background:#E8A33D;color:#17161B;font:900 16px system-ui;padding:4px 10px;border-radius:8px', 'color:#9A97A0;font:12px system-ui');
   if (isDemo) document.body.classList.add('is-demo');
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW:', err));
@@ -399,14 +403,17 @@ function enterApp() {
     const first = state.pubs === null;
     state.pubs = list;
     render();
-    if (first) fitToPubs();
+    if (first) { fitToPubs(); loadNearby(); } else renderNearby();
     if (state.openId) renderDetail();
     if (state.pendingDeepLink && list.some(p => p.id === state.pendingDeepLink)) {
       openDetail(state.pendingDeepLink, { push: false });
       state.pendingDeepLink = null;
     }
   }, fail);
+  store.onPresence?.(list => { state.presence = new Map(list.map(x => [x.id, x.at || 0])); renderPresence(); });
+  presenceTick = setInterval(renderPresence, 30000);
   if (isGuest()) { renderChips(); return; }
+  startHeartbeat();
   store.onProfiles(p => { state.profiles = p; render(); if (state.openId) renderDetail(); }, fail);
   store.onBans(list => {
     state.bans = new Map(list.map(b => [b.id, b]));
@@ -465,15 +472,42 @@ async function pickStyle() {
   return MAP_STYLE;
 }
 
+// Mapa začíná tam, kde ji člověk naposledy nechal – žádné skákání kamery při startu.
+const CAM_KEY = 'zaplout-cam';
+function savedCamera() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CAM_KEY));
+    if (c && Number.isFinite(c.lng) && Number.isFinite(c.lat) && Number.isFinite(c.zoom)) return { center: [c.lng, c.lat], zoom: c.zoom };
+  } catch { /* nic */ }
+  return null;
+}
 function initMap() {
+  const cam = savedCamera();
+  state.hadCamera = !!cam;
+  // Tmavý styl rovnou (žádné načítání světlého a pak přepnutí); když selže, spadne na světlý.
+  const firstStyle = isDark() ? DARK_STYLE : MAP_STYLE;
   map = new maplibregl.Map({
-    container: 'map', style: MAP_STYLE, ...START,
+    container: 'map', style: firstStyle, ...(cam || START),
     attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false,
-    fadeDuration: 150,
+    fadeDuration: 300, pixelRatio: Math.min(devicePixelRatio || 1, 2), cancelPendingTileRequestsWhileZooming: true,
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
-  pickStyle().then(st => { if (st !== MAP_STYLE) map.setStyle(st); });
+  let styleFellBack = false;
+  map.on('error', e => {
+    if (!styleFellBack && !state.mapReady && firstStyle === DARK_STYLE && /style/i.test(e?.error?.message || '')) {
+      styleFellBack = true;
+      map.setStyle(MAP_STYLE);
+    }
+  });
+  // Plynulý nástup: mapa se ukáže, až má první dlaždice (nejpozději po 2,5 s).
+  const reveal = () => document.body.classList.add('map-ready');
+  map.once('idle', reveal);
+  setTimeout(reveal, 2500);
+  map.on('moveend', debounce(() => {
+    const c = map.getCenter();
+    try { localStorage.setItem(CAM_KEY, JSON.stringify({ lng: +c.lng.toFixed(5), lat: +c.lat.toFixed(5), zoom: +map.getZoom().toFixed(2) })); } catch { /* nic */ }
+  }, 400));
   darkQuery.addEventListener('change', async () => {
     state.mapReady = false;
     map.setStyle(await pickStyle());
@@ -706,7 +740,7 @@ function mapPadding() {
 
 // Při prvním načtení bez polohy ukázat hospody v okolí Ústí (ne celou republiku).
 function fitToPubs() {
-  if (state.pos || state.openId || state.pendingDeepLink || !state.pubs?.length) return;
+  if (state.hadCamera || state.pos || state.openId || state.pendingDeepLink || !state.pubs?.length) return;
   const run = () => {
     const home = { lat: START.center[1], lng: START.center[0] };
     const near = state.pubs.filter(p => distance(home, p) < 15000);
@@ -726,6 +760,7 @@ function locate(userAsked) {
   const onFix = p => {
     state.pos = { lat: p.coords.latitude, lng: p.coords.longitude };
     $('#locBtn').classList.add('is-live');
+    loadNearby();
     if (!meMarker) {
       const el = document.createElement('div');
       el.className = 'me-dot';
@@ -734,7 +769,14 @@ function locate(userAsked) {
       meMarker.setLngLat([state.pos.lng, state.pos.lat]);
     }
     if ((state.firstFix && !state.pendingDeepLink && !state.openId && !isDemo) || recenter) {
-      map.easeTo({ center: [state.pos.lng, state.pos.lat], zoom: Math.max(map.getZoom(), 15), padding: mapPadding(), duration: 900 });
+      const c = map.getCenter();
+      const far = distance({ lat: c.lat, lng: c.lng }, state.pos);
+      const inView = map.getBounds().contains([state.pos.lng, state.pos.lat]);
+      // Při startu nehýbat mapou, když je poloha už vidět; jinak plynule (z dálky skokem, ať to netrvá).
+      if (recenter || !inView) {
+        if (far > 30000 && !recenter) map.jumpTo({ center: [state.pos.lng, state.pos.lat], zoom: 15 });
+        else map.easeTo({ center: [state.pos.lng, state.pos.lat], zoom: Math.max(map.getZoom(), 15), padding: mapPadding(), duration: recenter ? 700 : 1100, easing: t => 1 - Math.pow(1 - t, 3) });
+      }
     }
     state.firstFix = false;
     recenter = false;
@@ -1159,13 +1201,13 @@ function openDetail(id, { push = true } = {}) {
   requestAnimationFrame(() => {
     map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 15.5), padding: mapPadding(), duration: 700 });
   });
-  if (push && history.state?.p !== id) history.pushState({ p: id }, '', '#p=' + id);
+  if (push && history.state?.p !== id) pushHistory(() => [{ p: id }, '#p=' + id]);
   else if (!push) history.replaceState({ p: id, root: !history.state?.p && !push && state.pendingDeepLink === id }, '', '#p=' + id);
 }
 
 function closeDetail({ fromHistory = false } = {}) {
   if (!state.openId) return;
-  if (!fromHistory && history.state?.p && !history.state.root) { history.back(); return; }
+  if (!fromHistory && history.state?.p && !history.state.root && !history.state.zl && !ignorePops) { history.back(); return; }
   if (state.mapReady) map.setFeatureState({ source: 'pubs', id: state.openId }, { active: false });
   state.unsubFood?.();
   state.unsubFood = null;
@@ -1179,7 +1221,7 @@ function closeDetail({ fromHistory = false } = {}) {
   } else {
     morph($('#detail .d-title'), () => setView('list'), () => $(`.card[data-id="${CSS.escape(id)}"] .card__name`));
   }
-  if (!fromHistory) history.replaceState(null, '', location.pathname + location.search);
+  if (!fromHistory && !history.state?.zl && !ignorePops) history.replaceState(null, '', location.pathname + location.search);
 }
 
 function renderDetail() {
@@ -1218,7 +1260,7 @@ function renderDetail() {
 
     <div class="actions" style="grid-template-columns:repeat(${friendIds().size ? 5 : 4},1fr)">
       <a class="action action--primary" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">${ICON.route}Trasa</a>
-      <button class="action${verifiedToday ? ' done' : ''}" data-act="verify">${ICON.check}${verifiedToday ? 'Ověřeno' : 'Pořád platí'}</button>
+      <button class="action${verifiedToday ? ' done' : ''}" data-act="verify" ${verifiedToday ? 'title="Klepni znovu pro vrácení"' : ''}>${ICON.check}${verifiedToday ? 'Ověřeno' : (p.taps || []).some(t => t.web) ? 'Ověřit ceny' : 'Pořád platí'}</button>
       <button class="action" data-act="edit">${ICON.edit}Upravit</button>
       <button class="action" data-act="share">${ICON.share}Sdílet</button>
       ${friendIds().size ? `<button class="action" data-act="send">${ICON.chat}Poslat</button>` : ''}
@@ -1310,10 +1352,15 @@ const OSM_TYPES = { pub: 'Hospoda', biergarten: 'Hospoda', bar: 'Bar', nightclub
 const STRIP = /^(hostinec|hospoda|hospůdka|hospudka|restaurace|pivnice|pivovar|bar|pub|beer\s*&\s*burger)\s+/;
 const coreName = s => norm(s).replace(STRIP, '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
 
+// Tvoje poloha nikdy neopouští telefon přesně: do databáze se neukládá vůbec,
+// mapovým službám jde nanejvýš zaokrouhlená na ~1 km (2 desetinná místa).
+const coarse = p => ({ lat: Math.round(p.lat * 100) / 100, lng: Math.round(p.lng * 100) / 100 });
 async function osmSearch(query, near, { limit = 8, radius = 5000 } = {}) {
   const q = query.trim();
   if (q.length < 2) return [];
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${near.lat}&lon=${near.lng}&limit=${limit}&osm_tag=amenity`;
+  // Soukromí: službě posíláme jen hrubou oblast (~1 km); přesné vzdálenosti se počítají až v telefonu.
+  const c = coarse(near);
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${c.lat}&lon=${c.lng}&limit=${limit}&osm_tag=amenity`;
   const res = await fetch(url);
   if (!res.ok) throw new Error('osm ' + res.status);
   const data = await res.json();
@@ -1382,15 +1429,20 @@ async function confirmPlacing() {
   }
 }
 
-function openEditor(pub, pos) {
-  state.editing = pub ? { id: pub.id, lat: pub.lat, lng: pub.lng, old: pub.taps || [] } : { id: null, ...pos, old: [] };
+function openEditor(pub, pos, { noPin = false } = {}) {
+  state.editing = pub ? { id: pub.id, lat: pub.lat, lng: pub.lng, old: pub.taps || [] } : { id: null, ...pos, old: [], noPin };
   const p = pub || { name: '', type: 'Hospoda', tags: [], taps: [], note: '' };
   const f = $('#editForm');
   f.innerHTML = `
     <div class="ed">
       <h2 class="h-title" id="edTitle">${pub ? 'Upravit hospodu' : 'Nová hospoda'}</h2>
       <label class="field"><span class="label">Název</span><input class="input" name="name" required maxlength="60" placeholder="U Beránka" value="${esc(p.name)}" autocomplete="off"></label>
-      ${pub ? '' : '<div class="suggest" id="suggest" aria-live="polite"></div><p class="pin-info" id="pinInfo" hidden></p>'}
+      ${pub ? '' : `<div class="suggest" id="suggest" aria-live="polite">${noPin ? '<div class="suggest__hint">Napiš název a najdu ho na mapě – nemusíš nic klikat.</div>' : ''}</div><p class="pin-info" id="pinInfo" hidden></p>
+      ${noPin ? `<div class="place-alt">
+        <label class="field" style="margin:0"><span class="label">Nebo vlož odkaz z Google Map</span>
+          <input class="input" id="gmapsLink" inputmode="url" placeholder="https://www.google.com/maps/place/…" autocomplete="off"></label>
+        <button type="button" class="linkbtn" id="placeManual">📍 Raději ji umístím ručně na mapě</button>
+      </div>` : ''}`}
       <div class="warn" id="dupWarn" hidden></div>
       <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="label">Typ podniku</legend><div class="seg">
         ${TYPES.map(t => `<label class="chip chip--radio"><input type="radio" name="type" value="${esc(t)}"${p.type === t ? ' checked' : ''}>${esc(t)}</label>`).join('')}
@@ -1417,6 +1469,11 @@ function openEditor(pub, pos) {
       const b = e.target.closest('[data-i]');
       if (b) pickPlace(state.editing.results[Number(b.dataset.i)]);
     };
+    if (noPin) {
+      $('#placeManual', f).onclick = () => { closeModal('editor'); startPlacing('add'); };
+      const link = $('#gmapsLink', f);
+      link.addEventListener('input', debounce(() => useGmapsLink(link.value), 250));
+    }
   }
   checkDuplicate(p.name);
   openModal('editor');
@@ -1444,19 +1501,22 @@ async function suggestPlaces(text) {
   if (text.trim().length < 2) { box.innerHTML = ''; return; }
   box.innerHTML = '<div class="suggest__hint">Hledám v mapových datech…</div>';
   try {
-    let results = await osmSearch(text, ed.origin, { limit: 10, radius: 4000 });
+    const radius = ed.noPin ? 30000 : 4000;
+    let results = await osmSearch(text, ed.origin, { limit: 10, radius });
     const core = coreName(text);
-    if (!results.length && core.length > 2 && core !== norm(text).trim()) results = await osmSearch(core, ed.origin, { limit: 10, radius: 4000 });
+    if (!results.length && core.length > 2 && core !== norm(text).trim()) results = await osmSearch(core, ed.origin, { limit: 10, radius });
     results = results.slice(0, 5);
     if (token !== ed.token) return; // mezitím se psalo dál
     ed.results = results;
     box.innerHTML = results.length
-      ? `<div class="suggest__hint">Je to některý z těchto podniků? Špendlík se posune na přesné místo.</div>` +
+      ? `<div class="suggest__hint">${ed.noPin ? 'Vyber, která to je – polohu doplním sám.' : 'Je to některý z těchto podniků? Špendlík se posune na přesné místo.'}</div>` +
         results.map((r, i) => `<button type="button" class="suggest__item" data-i="${i}" style="animation-delay:${i * 30}ms">
           <span class="suggest__name">${esc(r.name)}</span>
-          <span class="suggest__meta">${esc(r.address || r.type || '')}${r.address ? ' · ' : ''}${fmtDist(r.dist)} od špendlíku</span>
+          <span class="suggest__meta">${esc(r.address || r.type || '')}${r.address ? ' · ' : ''}${fmtDist(r.dist)} ${ed.noPin ? (state.pos ? 'od tebe' : 'od středu mapy') : 'od špendlíku'}</span>
         </button>`).join('')
-      : '<div class="suggest__hint">V mapových datech nic takového poblíž není. Nevadí, špendlík zůstane, kde jsi ho dal(a).</div>';
+      : ed.noPin
+        ? '<div class="suggest__hint">V mapových datech jsem nic nenašel. Zkus jiný název, vlož odkaz z Google Map, nebo ji umísti ručně.</div>'
+        : '<div class="suggest__hint">V mapových datech nic takového poblíž není. Nevadí, špendlík zůstane, kde jsi ho dal(a).</div>';
   } catch {
     if (token === ed.token) box.innerHTML = '';
   }
@@ -1475,8 +1535,44 @@ function pickPlace(r) {
   $('#suggest').innerHTML = '';
   const info = $('#pinInfo');
   info.hidden = false;
-  info.innerHTML = `<span class="pin-info__dot"></span>${esc(r.address || r.name)}${moved > 15 ? ` · špendlík posunut o ${fmtDist(moved)}` : ' · špendlík sedí'}`;
+  info.innerHTML = `<span class="pin-info__dot"></span>${esc(r.address || r.name)}${ed.noPin ? ' · poloha nalezena ✓' : moved > 15 ? ` · špendlík posunut o ${fmtDist(moved)}` : ' · špendlík sedí'}`;
+  ed.located = true;
   checkDuplicate(r.name);
+}
+
+// Odkaz z Google Map: vytáhne polohu (a název) přímo z adresy, bez placeného rozhraní Googlu.
+function parseGmapsLink(raw) {
+  const s = String(raw || '').trim();
+  if (!/^https?:\/\/(www\.)?(google\.[a-z.]+\/maps|maps\.google\.[a-z.]+|maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(s)) return null;
+  if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(s)) return { short: true };
+  let lat, lng;
+  const d = s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+  const at = s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+  const q = s.match(/[?&](?:q|query|ll)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+  const m = d || q || at;
+  if (m) { lat = Number(m[1]); lng = Number(m[2]); }
+  let name = '';
+  const pl = s.match(/\/maps\/place\/([^/@?]+)/);
+  if (pl) { try { name = decodeURIComponent(pl[1].replace(/\+/g, ' ')).trim(); } catch { /* nic */ } }
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return name ? { name } : null;
+  return { lat, lng, name: name.slice(0, 60) };
+}
+function useGmapsLink(value) {
+  const ed = state.editing;
+  const info = $('#pinInfo');
+  if (!ed || !info) return;
+  if (!value.trim()) return;
+  const r = parseGmapsLink(value);
+  info.hidden = false;
+  if (!r) { info.innerHTML = '<span class="pin-info__dot pin-info__dot--warn"></span>Tohle nevypadá jako odkaz z Google Map.'; return; }
+  if (r.short) { info.innerHTML = '<span class="pin-info__dot pin-info__dot--warn"></span>Krátký odkaz (maps.app.goo.gl) neumím přečíst. Otevři ho a zkopíruj adresu z prohlížeče.'; return; }
+  const f = $('#editForm');
+  if (r.name && !f.name.value.trim()) f.name.value = r.name;
+  if (!Number.isFinite(r.lat)) { info.innerHTML = '<span class="pin-info__dot pin-info__dot--warn"></span>V odkazu chybí poloha. Zkus odkaz přímo na místo (s @ a čísly).'; return; }
+  ed.lat = r.lat; ed.lng = r.lng; ed.located = true; ed.picked = null;
+  info.innerHTML = `<span class="pin-info__dot"></span>Poloha z Google Map ✓${r.name ? ' · ' + esc(r.name) : ''}`;
+  $('#suggest').innerHTML = '';
+  checkDuplicate(f.name.value);
 }
 
 /* ---------- Kontrola poloh všech hospod (správce) ---------- */
@@ -1570,6 +1666,14 @@ async function saveEditor(e) {
     verifiedBy: uid,
   };
   if (!data.name) return;
+  if (!ed.id && ed.noPin && !ed.located) {
+    const info = $('#pinInfo');
+    info.hidden = false;
+    info.innerHTML = '<span class="pin-info__dot pin-info__dot--warn"></span>Ještě nevím, kde to je. Vyber podnik z návrhů, vlož odkaz z Google Map, nebo ji umísti ručně.';
+    info.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    haptic([20, 40, 20]);
+    return;
+  }
 
   const btn = $('#saveBtn', f);
   btn.disabled = true;
@@ -1579,7 +1683,7 @@ async function saveEditor(e) {
       closeModal('editor');
       toast('Uloženo.');
     } else {
-      const id = await store.addPub({ ...data, lat: ed.lat, lng: ed.lng, addedBy: uid, createdAt: now, ...(ed.picked ? { osm: ed.picked.id } : {}) });
+      const id = await store.addPub({ ...data, lat: ed.lat, lng: ed.lng, addedBy: uid, createdAt: now, ...(ed.picked ? { osm: ed.picked.id } : ed.osm ? { osm: ed.osm } : {}) });
       closeModal('editor');
       haptic([12, 50, 12]);
       toast('Hospoda je na mapě. Díky!');
@@ -1622,12 +1726,14 @@ function openProfileMenu() {
   const unread = unreadChats().length;
   $('#chatsBtn').innerHTML = `💬 Zprávy${unread ? ` <span class="count-badge">${unread}</span>` : ''}`;
   menu.classList.remove('closing');
+  if (menu.hidden) pushLayer({ type: 'menu' });
   menu.hidden = false;
   $('#meBtn').setAttribute('aria-expanded', 'true');
 }
-function closeProfileMenu() {
+function closeProfileMenu(fromHistory) {
   const menu = $('#profileMenu');
-  if (menu.hidden) return;
+  if (menu.hidden || menu.classList.contains('closing')) return;
+  if (fromHistory !== true) dropLayer(l => l.type === 'menu');
   menu.classList.add('closing');
   $('#meBtn').setAttribute('aria-expanded', 'false');
   setTimeout(() => { menu.hidden = true; menu.classList.remove('closing'); }, 160);
@@ -1756,7 +1862,7 @@ async function compressSquare(file, side, maxChars) {
 /* ---------- Profilová stránka ---------- */
 async function openProfilePage(uid) {
   closeProfileMenu();
-  setPage('profile');
+  setPage('profile', () => openProfilePage(uid));
   state.pageUid = uid;
   renderProfilePage();
   openModal('page');
@@ -1985,6 +2091,157 @@ function needAccount(why) {
 }
 
 /* =========================================================
+   Tipy: hospody v okolí, které na mapě ještě nemáme (OpenStreetMap)
+   ========================================================= */
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+let nearbyFor = null;
+async function loadNearby(force) {
+  const at = state.pos;
+  if (!at || !state.pubs) return;
+  // Soukromí: mapové službě posíláme jen hrubou oblast (~1 km), ne tvou přesnou polohu.
+  const area = coarse(at);
+  if (!force && nearbyFor && nearbyFor.lat === area.lat && nearbyFor.lng === area.lng) { renderNearby(); return; }
+  nearbyFor = area;
+  const q = `[out:json][timeout:15];nwr(around:2500,${area.lat},${area.lng})[amenity~"^(pub|bar|biergarten)$"][name];out center 80;`;
+  try {
+    const res = await fetch(OVERPASS, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    state.nearby = (data.elements || []).map(e => ({
+      name: String(e.tags?.name || '').slice(0, 60),
+      lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon,
+      type: e.tags?.amenity === 'bar' ? 'Bar' : e.tags?.amenity === 'biergarten' ? 'Hospoda' : (/pivnic/i.test(e.tags?.name || '') ? 'Pivnice' : 'Hospoda'),
+      osm: `${e.type}/${e.id}`,
+    })).filter(x => x.name && Number.isFinite(x.lat) && Number.isFinite(x.lng));
+  } catch (err) { console.warn('nearby', err); state.nearby = []; }
+  renderNearby();
+}
+function nearbyTips() {
+  if (!state.nearby || !state.pos) return [];
+  const known = state.pubs || [];
+  const dismissed = JSON.parse(localStorage.getItem('zaplout-tips-hidden') || '[]');
+  return state.nearby
+    .filter(x => !dismissed.includes(x.osm))
+    .filter(x => !known.some(p => p.osm === x.osm || distance(p, x) < 70 || (distance(p, x) < 400 && fuzzyMatch(norm(x.name), p.name))))
+    .map(x => ({ ...x, d: distance(state.pos, x) }))
+    .filter(x => x.d <= 1500)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 3);
+}
+function renderNearby() {
+  const el = $('#nearby');
+  if (!el) return;
+  const tips = nearbyTips();
+  el.hidden = !tips.length;
+  if (!tips.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="nearby__head"><span class="label">🧭 Poblíž, ale ještě ne na mapě</span><span class="muted">Znáš to?</span></div>
+    ${tips.map((t, i) => `<div class="tip" style="animation-delay:${i * 50}ms">
+      <div class="tip__txt"><b>${esc(t.name)}</b><span class="muted">${esc(t.type)} · ${fmtDist(t.d)}</span></div>
+      <a class="iconbtn tip__look" href="https://www.google.com/maps/search/${encodeURIComponent(t.name)}/@${t.lat},${t.lng},18z" target="_blank" rel="noopener" aria-label="Ukázat na Google Mapách">↗</a>
+      <button class="btn btn--sm" data-tip="${i}">Přidat</button>
+      <button class="iconbtn tip__x" data-tipx="${esc(t.osm)}" aria-label="Nezajímá mě">✕</button>
+    </div>`).join('')}`;
+  el.onclick = e => {
+    const x = e.target.closest('[data-tipx]');
+    if (x) {
+      const hidden = JSON.parse(localStorage.getItem('zaplout-tips-hidden') || '[]');
+      try { localStorage.setItem('zaplout-tips-hidden', JSON.stringify([...hidden, x.dataset.tipx].slice(-200))); } catch { /* nic */ }
+      renderNearby();
+      return;
+    }
+    const b = e.target.closest('[data-tip]');
+    if (!b || needAccount('add')) return;
+    const t = tips[Number(b.dataset.tip)];
+    openEditor(null, { lat: t.lat, lng: t.lng });
+    const f = $('#editForm');
+    f.name.value = t.name;
+    const r = f.querySelector(`[name="type"][value="${t.type}"]`);
+    if (r) r.checked = true;
+    state.editing.osm = t.osm;
+    checkDuplicate(t.name);
+  };
+}
+
+/* =========================================================
+   Sdílení
+   ========================================================= */
+const isMobileOS = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+let shareData = null;
+function openShare(data) {
+  shareData = data;
+  $('#shTitle').textContent = data.heading || 'Sdílet';
+  $('#shSub').textContent = data.sub || '';
+  $('#shMore').hidden = !navigator.share;
+  closeProfileMenu();
+  openModal('share');
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch {
+    const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'absolute'; ta.style.left = '-9999px';
+    document.body.append(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+  }
+}
+async function doShare(kind) {
+  const d = shareData;
+  if (!d) return;
+  const u = encodeURIComponent(d.url), msg = `${d.text} ${d.url}`, tx = encodeURIComponent(d.text);
+  const go = url => window.open(url, '_blank', 'noopener');
+  switch (kind) {
+    case 'whatsapp': go(`https://wa.me/?text=${encodeURIComponent(msg)}`); break;
+    case 'x': go(`https://x.com/intent/post?text=${tx}&url=${u}`); break;
+    case 'telegram': go(`https://t.me/share/url?url=${u}&text=${tx}`); break;
+    case 'messenger':
+      if (isMobileOS()) location.href = `fb-messenger://share/?link=${u}`;
+      else { await copyText(d.url); toast('Odkaz zkopírován – vlož ho v Messengeru.'); go('https://www.messenger.com/'); }
+      break;
+    case 'instagram':
+      // Instagram neumí sdílet odkaz přímo: zkopírujeme ho a otevřeme zprávy.
+      await copyText(d.url);
+      toast('Odkaz zkopírován – vlož ho do zprávy na Instagramu.');
+      if (isMobileOS()) location.href = 'instagram://direct-inbox';
+      else go('https://www.instagram.com/direct/inbox/');
+      break;
+    case 'copy':
+      toast((await copyText(d.url)) ? 'Odkaz zkopírován. 🍺' : 'Kopírování se nepovedlo.');
+      break;
+    case 'more':
+      await navigator.share?.({ title: d.title, text: d.text, url: d.url }).catch(() => {});
+      break;
+  }
+  haptic(8);
+  closeModal('share');
+}
+
+/* =========================================================
+   Kdo je online
+   ========================================================= */
+const ONLINE_MS = 2.5 * 60000;
+let presenceTick = null, heartbeatT = null;
+const isOnline = uid => Date.now() - (state.presence.get(uid) || 0) < ONLINE_MS;
+function onlineCount() {
+  let n = 0;
+  for (const [uid, at] of state.presence) if (Date.now() - at < ONLINE_MS && !isBannedUid(uid)) n++;
+  return n;
+}
+function memberCount() {
+  return Object.keys(state.profiles).filter(u => u !== 'simon' && !isBannedUid(u)).length;
+}
+function renderPresence() {
+  const el = $('#presence');
+  if (!el) return;
+  const on = onlineCount(), all = memberCount();
+  el.hidden = !on && !all;
+  el.innerHTML = `<i class="live${on ? '' : ' off'}"></i><b>${on}</b> online${all ? `<span class="sep">·</span>${all} ${plural(all, 'chábr', 'chábři', 'chábrů')} v partě` : ''}`;
+  if (state.page === 'chats') renderChats();
+}
+function startHeartbeat() {
+  const beat = () => { if (document.visibilityState === 'visible' && state.user && !isGuest()) store.heartbeat(state.user.uid).catch(() => {}); };
+  beat();
+  heartbeatT = setInterval(beat, 60000);
+  document.addEventListener('visibilitychange', beat);
+}
+
+/* =========================================================
    Zprávy mezi přáteli
    ========================================================= */
 const pairOf = uid => [state.user.uid, uid].sort().join('_');
@@ -1994,7 +2251,12 @@ function unreadChats() {
   return state.chats.filter(c => c.lastAt && c.lastBy !== me && (c.seen?.[me] || 0) < c.lastAt
     && fr.has(c.users.find(u => u !== me)));
 }
-function setPage(name) {
+function setPage(name, reopen) {
+  // Přechod mezi podstránkami (profil → zprávy → chat…) je krok, který jde vrátit tlačítkem Zpět.
+  if (reopen) {
+    if ($('#page').classList.contains('open') && state.pageReopen && !state.restoringPage) pushLayer({ type: 'pagenav', back: state.pageReopen });
+    state.pageReopen = reopen;
+  }
   if (state.page === 'chat' && name !== 'chat') leaveChat();
   state.page = name;
   $('#pageBody').classList.toggle('page__body--chat', name === 'chat');
@@ -2009,7 +2271,7 @@ function autoGrow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.
 
 function openChats() {
   closeProfileMenu();
-  setPage('chats');
+  setPage('chats', () => openChats());
   renderChats();
   openModal('page');
   $('#pageBody').scrollTop = 0;
@@ -2026,7 +2288,7 @@ function renderChats() {
       const un = unread.has(c?.id);
       const prev = c?.lastText ? (c.lastBy === me ? 'Ty: ' : '') + c.lastText : 'Zatím žádná zpráva. Napiš první!';
       return `<button class="chatlist__item${un ? ' unread' : ''}" data-chat="${esc(u)}" style="animation-delay:${i * 30}ms">
-        ${avatarHtml(u)}
+        <span class="av-wrap">${avatarHtml(u)}${isOnline(u) ? '<i class="online-dot" title="Online"></i>' : ''}</span>
         <span class="chatlist__txt"><b>${esc(nameOf(u))}</b><span>${esc(prev)}</span></span>
         <span class="chatlist__meta">${c?.lastAt ? esc(agoShort(c.lastAt)) : ''}${un ? '<i class="dot"></i>' : ''}</span>
       </button>`;
@@ -2040,14 +2302,14 @@ function openChat(uid) {
   if (!friendIds().has(uid)) { toast('Psát si můžou jen přátelé.'); return; }
   closeProfileMenu();
   if (state.chatWith !== uid) leaveChat();
-  setPage('chat');
+  setPage('chat', () => openChat(uid));
   state.chatWith = uid;
   state.messages = [];
   const p = profileOf(uid);
   $('#pageBody').innerHTML = `<div class="chat">
     <header class="chat__head">
       <button class="iconbtn" data-go="chats" aria-label="Zpět na zprávy">‹</button>
-      <button class="chat__who" data-profile="${esc(uid)}">${avatarHtml(uid, 'avatar--sm', p)}<span><b>${esc(p.name || '?')}</b><small class="muted">${p.lastSeen ? 'aktivní ' + esc(agoShort(p.lastSeen)) : ''}</small></span></button>
+      <button class="chat__who" data-profile="${esc(uid)}">${avatarHtml(uid, 'avatar--sm', p)}<span><b>${esc(p.name || '?')}</b><small class="muted">${isOnline(uid) ? '🟢 online' : p.lastSeen ? 'aktivní ' + esc(agoShort(p.lastSeen)) : ''}</small></span></button>
     </header>
     <div class="chat__list" id="chatList" aria-live="polite"><p class="fine chat__empty">Načítám…</p></div>
     <form class="chat__composer" id="chatForm" autocomplete="off">
@@ -2121,7 +2383,7 @@ async function sendChat(text, pubId) {
 // „Poslat“ z detailu hospody: vybereš kámoše a hospoda mu přijde do chatu.
 function openSendPub(pubId) {
   state.sendPubId = pubId;
-  setPage('sendpub');
+  setPage('sendpub', () => openSendPub(pubId));
   const p = pubById(pubId);
   const ids = [...friendIds()].sort((a, b) => (chatOf(b)?.lastAt || 0) - (chatOf(a)?.lastAt || 0));
   $('#pageBody').innerHTML = `<div>
@@ -2184,7 +2446,7 @@ function dayLabel(ts) {
 }
 async function openActivity(tab) {
   closeProfileMenu();
-  setPage('activity');
+  setPage('activity', () => openActivity(state.actTab));
   state.actTab = tab || state.actTab || (friendIds().size ? 'friends' : 'all');
   renderActivity();
   openModal('page');
@@ -2332,7 +2594,7 @@ async function openLightbox(pubId, photoId) {
 async function openAdmin(tab) {
   if (!isAdmin()) return;
   closeProfileMenu();
-  setPage('admin');
+  setPage('admin', () => openAdmin(state.adminTab));
   state.adminTab = tab || state.adminTab || 'overview';
   renderAdmin();
   openModal('page');
@@ -2355,7 +2617,7 @@ function renderAdmin() {
     body = `<div class="stats">
         <div class="stat"><b>${pubs.length}</b><span>hospod</span></div>
         <div class="stat"><b>${people.length}</b><span>lidí</span></div>
-        <div class="stat"><b>${people.filter(x => x.lastSeen && Date.now() - x.lastSeen < 7 * 86400000).length}</b><span>aktivních za týden</span></div>
+        <div class="stat"><b>${onlineCount()}</b><span>online teď</span></div>
         <div class="stat"><b>${globalStats ? globalStats.ratings.length : '…'}</b><span>hodnocení</span></div>
       </div>
       ${people.filter(x => isPending(x.uid)).length ? `<button class="pending-alert" data-pf="pending"><b>${people.filter(x => isPending(x.uid)).length}</b><span>${plural(people.filter(x => isPending(x.uid)).length, 'nový člověk čeká', 'noví lidé čekají', 'nových lidí čeká')} na schválení</span><i>Projít ›</i></button>` : ''}
@@ -2483,24 +2745,78 @@ async function adminAction(btn) {
    ========================================================= */
 let lastFocus;
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])';
+/* =========================================================
+   Historie: tlačítko Zpět zavře vždy jen horní vrstvu
+   (okno → podstránka → detail hospody), jako v nativní appce.
+   ========================================================= */
+const layers = [];
+let ignorePops = 0;
+const pendingPush = [];
+function pushHistory(make) {
+  // make() vrací [state, url]; když právě čekáme na „zpět“, počkáme s dalším krokem.
+  if (ignorePops) { pendingPush.push(make); return; }
+  const [st, url] = make();
+  history.pushState(st, '', url ?? location.href);
+}
+function pushLayer(entry) {
+  layers.push(entry);
+  const depth = layers.length;
+  pushHistory(() => [{ ...(history.state || {}), zl: depth }]);
+}
+function dropLayer(match) {
+  const i = layers.findLastIndex(match);
+  if (i < 0) return;
+  const n = layers.length - i;
+  layers.splice(i);
+  ignorePops++;
+  history.go(-n);
+}
+function closeLayer(l) {
+  if (l.type === 'modal') closeModal(l.id, { fromHistory: true });
+  else if (l.type === 'menu') closeProfileMenu(true);
+  else if (l.type === 'pagenav') { state.restoringPage = true; try { l.back(); } finally { state.restoringPage = false; } }
+}
+function initHistory() {
+  addEventListener('popstate', e => {
+    if (ignorePops) {
+      ignorePops--;
+      e.stopImmediatePropagation();
+      if (!ignorePops) while (pendingPush.length) { const [st, url] = pendingPush.shift()(); history.pushState(st, '', url ?? location.href); }
+      return;
+    }
+    if (layers.length) {
+      e.stopImmediatePropagation();
+      closeLayer(layers.pop());
+    }
+  });
+}
+
 function openModal(id) {
   lastFocus = document.activeElement;
   const m = $('#' + id);
+  if (!m.classList.contains('open')) pushLayer({ type: 'modal', id });
   m.classList.add('open');
   // Fokus do okna (pokud si ho okno nenastaví samo), ať funguje klávesnice i čtečka obrazovky.
   setTimeout(() => {
     if (!m.contains(document.activeElement)) (m.querySelector('[data-autofocus]') || m.querySelector('.modal__card ' + FOCUSABLE))?.focus({ preventScroll: true });
   }, 60);
 }
-function closeModal(id) {
-  $('#' + id).classList.remove('open');
-  if (id === 'page') { state.page = null; leaveChat(); }
+function closeModal(id, { fromHistory = false } = {}) {
+  const m = $('#' + id);
+  if (!m.classList.contains('open')) return;
+  if (!fromHistory) dropLayer(l => l.type === 'modal' && l.id === id);
+  m.classList.remove('open');
+  if (id === 'page') { state.page = null; state.pageReopen = null; leaveChat(); }
   lastFocus?.focus?.({ preventScroll: true });
 }
-function confirmDialog(text, okLabel = 'Smazat') {
+function confirmDialog(text, okLabel = 'Smazat', { sub = '', tone = 'danger', cancel = 'Zpět' } = {}) {
   return new Promise(resolve => {
     $('#cfText').textContent = text;
+    $('#cfSub').textContent = sub;
+    $('#cfSub').hidden = !sub;
     $('#cfOk').textContent = okLabel;
+    $('#cfOk').className = tone === 'ok' ? 'btn' : 'btn btn--danger';
+    $('#confirm .btn[data-close]').textContent = cancel;
     openModal('confirm');
     const done = v => { closeModal('confirm'); $('#cfOk').onclick = null; $('#confirm').onclick = null; resolve(v); };
     $('#cfOk').onclick = () => done(true);
@@ -2587,6 +2903,13 @@ function bindUi() {
   $('#profileBtn').onclick = () => openProfilePage(state.user.uid);
   $('#adminBtn').onclick = () => openAdmin();
   $('#activityBtn').onclick = () => openActivity();
+  $('#share').addEventListener('click', e => {
+    if (e.target.closest('[data-close]')) { closeModal('share'); return; }
+    const b = e.target.closest('[data-sh]');
+    if (b) doShare(b.dataset.sh);
+  });
+  $('#shMore').onclick = () => doShare('more');
+  $('#inviteBtn').onclick = () => openShare({ heading: 'Pozvat chábry', sub: 'Pošli kámošům odkaz na Zaplout', title: 'Zaplout', text: 'Chábři, máme vlastní pivní mapu 🍺 Kam dneska zaplujem?', url: location.origin + location.pathname });
   $('#chatsBtn').onclick = () => openChats();
   bindPages();
   document.addEventListener('pointerdown', e => {
@@ -2673,7 +2996,12 @@ function bindUi() {
   };
   $('#locBtn').onclick = () => locate(true);
 
-  $('#addBtn').onclick = () => { if (!needAccount('add')) startPlacing('add'); };
+  // Přidání: nejdřív stačí napsat název (najde se na mapě), špendlík je jen záloha.
+  $('#addBtn').onclick = () => {
+    if (needAccount('add')) return;
+    const c = map.getCenter();
+    openEditor(null, state.pos ? { ...state.pos } : { lat: c.lat, lng: c.lng }, { noPin: true });
+  };
   $('#placeCancel').onclick = stopPlacing;
   $('#placeOk').onclick = () => { haptic(10); confirmPlacing(); };
   $('#editForm').onsubmit = saveEditor;
@@ -2698,21 +3026,41 @@ function bindUi() {
         case 'open':
           openDetail(p.id);
           break;
-        case 'verify':
+        case 'verify': {
+          const mineNow = p.verifiedBy === state.user.uid && p.verifiedAt && Date.now() - p.verifiedAt < 86400000;
+          if (mineNow) {
+            // Odkliknutí: vrátí ověření tomu, kdo ho měl předtím.
+            if (!p.prevVerifiedBy) { toast('Tohle ověření už vrátit nejde.'); break; }
+            if (!(await confirmDialog('Vzít ověření zpátky?', 'Vzít zpátky', { sub: 'Ceny pak zase budou vypadat podle předchozího ověření.', tone: 'ok', cancel: 'Nechat' }))) break;
+            const upd = { verifiedBy: p.prevVerifiedBy, verifiedAt: p.prevVerifiedAt || p.createdAt || 0 };
+            if (p.prevTaps) { upd.taps = p.prevTaps; upd.prevTaps = null; }
+            await store.updatePub(p.id, upd);
+            toast('Ověření vráceno.');
+            break;
+          }
+          const webTaps = (p.taps || []).some(t => t.web);
+          const ok = await confirmDialog('Opravdu ověřit ceny?', 'Jo, ověřuju', {
+            sub: `Byl(a) jsi v ${p.name} nedávno a víš, kolik co stojí? ${webTaps ? 'Ceny z internetu tím potvrdíš pod svým jménem.' : 'Ověření se ukáže pod tvým jménem.'}`,
+            tone: 'ok', cancel: 'Ještě ne',
+          });
+          if (!ok) break;
           haptic([10, 40, 10]);
           a.classList.add('done', 'pop');
-          await store.updatePub(p.id, { verifiedAt: Date.now(), verifiedBy: state.user.uid });
-          toast('Díky! Nabídka je ověřená.');
+          const upd = { verifiedAt: Date.now(), verifiedBy: state.user.uid, prevVerifiedBy: p.verifiedBy || p.addedBy, prevVerifiedAt: p.verifiedAt || p.createdAt || 0 };
+          if (webTaps) {
+            upd.prevTaps = p.taps;
+            upd.taps = p.taps.map(t => (t.web ? { beer: t.beer, size: t.size, price: t.price, by: state.user.uid, at: Date.now() } : t));
+          }
+          await store.updatePub(p.id, upd);
+          toast('Díky! Ceny jsou ověřené tvým jménem. ✅');
           break;
+        }
         case 'edit':
           openEditor(p);
           break;
-        case 'share': {
-          const url = location.origin + location.pathname + '#p=' + p.id;
-          if (navigator.share) await navigator.share({ title: p.name, text: `${p.name}, zaplujem? 🍺`, url }).catch(() => {});
-          else { await navigator.clipboard.writeText(url); toast('Odkaz zkopírován.'); }
+        case 'share':
+          openShare({ title: p.name, text: `${p.name}, zaplujem? 🍺`, url: location.origin + location.pathname + '#p=' + p.id, sub: p.name });
           break;
-        }
         case 'send':
           openSendPub(p.id);
           break;

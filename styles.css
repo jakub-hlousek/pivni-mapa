@@ -1,4 +1,5 @@
-/* Pivní mapa — 2026
+/*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
+/* Zaplout — 2026
    Čistý, světlý, mapa v hlavní roli. Jeden akcent (jantar), barvy cen pro rychlou orientaci. */
 :root {
   --bg: #F6F5F2;
@@ -1016,3 +1017,46 @@ body.is-guest #meBtn { background: var(--surface-2); color: var(--ink-3); }
 .hero__btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
 .hero__btns .btn { cursor: pointer; }
 .hero.busy, label.busy { pointer-events: none; animation: busy 1s ease-in-out infinite alternate; }
+.sig { margin: 6px 0 0; text-align: center; font-size: 11.5px; letter-spacing: .04em; color: var(--ink-3); }
+.sig b { color: var(--ink-2); font-weight: 800; }
+
+/* Online */
+.presence { display: flex; align-items: center; gap: 6px; margin: -4px 2px 12px; font-size: 12.5px; color: var(--ink-3); }
+.presence b { color: var(--ink); font-weight: 700; }
+.presence .sep { margin: 0 2px; }
+.live { width: 8px; height: 8px; border-radius: 50%; background: #2F9E6B; box-shadow: 0 0 0 0 rgba(47, 158, 107, .5); animation: live 2s ease-out infinite; }
+.live.off { background: var(--ink-3); animation: none; }
+@keyframes live { 70% { box-shadow: 0 0 0 7px rgba(47, 158, 107, 0); } 100% { box-shadow: 0 0 0 0 rgba(47, 158, 107, 0); } }
+.av-wrap { position: relative; flex: none; display: inline-grid; }
+.online-dot { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: #2F9E6B; border: 2.5px solid var(--surface); }
+@media (prefers-reduced-motion: reduce) { .live { animation: none; } }
+
+/* Tipy v okolí */
+.nearby { margin: 14px 0 6px; padding: 12px 12px 6px; border-radius: 18px; border: 1.5px dashed var(--line); }
+.nearby__head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 4px 6px; }
+.nearby__head .label { margin: 0; }
+.tip { display: flex; align-items: center; gap: 6px; padding: 8px 4px; animation: rise .35s var(--ease) both; }
+.tip + .tip { border-top: 1px solid var(--line); }
+.tip__txt { flex: 1; min-width: 0; display: grid; }
+.tip__txt b { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tip__txt .muted { font-size: 12.5px; }
+.tip .iconbtn { width: 32px; height: 32px; font-size: 14px; color: var(--ink-3); text-decoration: none; display: grid; place-items: center; }
+
+/* Plynulý nástup mapy */
+#map { opacity: 0; transform: scale(1.015); transition: opacity .6s var(--ease), transform .9s var(--ease); }
+body.map-ready #map { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { #map { transition: opacity .3s; transform: none; } }
+
+/* Sdílení */
+.share { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 6px; margin: 6px 0 2px; }
+.share__btn { display: grid; justify-items: center; gap: 6px; padding: 10px 4px; border: 0; border-radius: 16px; background: none; color: var(--ink); font: 600 12.5px var(--sans); cursor: pointer; transition: background .2s, transform .2s var(--spring); }
+.share__btn i { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--b); box-shadow: var(--shadow-1); }
+.share__btn svg { width: 26px; height: 26px; }
+.share__btn:active { transform: scale(.92); }
+@media (hover: hover) { .share__btn:hover { background: var(--surface-2); } }
+#share { z-index: 88; }
+
+/* Přidání hospody bez špendlíku */
+.place-alt { display: grid; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); }
+.place-alt .linkbtn { justify-self: start; font-size: 13.5px; }
+.pin-info__dot--warn { background: #D9534F !important; }

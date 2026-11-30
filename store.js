@@ -1,3 +1,4 @@
+/*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
 // Datová vrstva: Firebase (ostrý provoz) nebo localStorage (ukázka).
 // Obě varianty mají stejné rozhraní, takže zbytek aplikace je neřeší.
 import { firebaseConfig } from './firebase-config.js?v=5';
@@ -131,6 +132,10 @@ async function createFirebaseStore() {
       bg(F.setDoc(F.doc(db, 'chats', pairId), { users, seen: { [uid]: Date.now() } }, { merge: true })),
     deleteMessage: (pairId, id) => bg(F.deleteDoc(F.doc(db, 'chats', pairId, 'messages', id))),
 
+    // Kdo je online: každý přihlášený člen jednou za minutu zapíše čas (jen když má appku otevřenou).
+    heartbeat: uid => bg(F.setDoc(F.doc(db, 'presence', uid), { at: Date.now() })),
+    onPresence: cb => F.onSnapshot(F.collection(db, 'presence'), s => cb(list(s)), logErr),
+
     // Vyhození z party: bans/{uid}. Vyhozený smí už jen číst (jako host) – hlídají pravidla.
     onBans: cb => F.onSnapshot(F.collection(db, 'bans'), s => cb(list(s)), logErr),
     async isBanned(uid) {
@@ -201,6 +206,12 @@ function createDemoStore() {
     },
     async acceptFriend(id) { const f = state.friends?.find(x => x.id === id); if (f) { f.status = 'accepted'; f.at = Date.now(); save(); } },
     async removeFriend(id) { state.friends = (state.friends || []).filter(x => x.id !== id); save(); },
+    async heartbeat(uid) { (state.presence ||= {})[uid] = { at: Date.now() }; save(); },
+    onPresence: cb => watch(() => {
+      const now = Date.now();
+      const fake = { pepa: { at: now - 30000 }, franta: { at: now - 50000 }, honza: { at: now - 3600000 } };
+      cb(Object.entries({ ...fake, ...(state.presence || {}) }).map(([id, x]) => ({ id, ...x })));
+    }),
     onBans: cb => watch(() => cb(Object.entries(state.bans ||= {}).map(([id, b]) => ({ id, ...b })))),
     async isBanned(uid) { return !!state.bans?.[uid]; },
     async ban(uid, data) { (state.bans ||= {})[uid] = data; save(); },

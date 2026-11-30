@@ -1,4 +1,10 @@
-# Pivní mapa
+# zaplout 🍺
+
+**Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům.**
+Autor a majitel: **truffyx** (Jakub Hloušek) · © 2026 · [jakub-hlousek.github.io/pivni-mapa](https://jakub-hlousek.github.io/pivni-mapa/)
+
+> ⚠️ **Všechna práva vyhrazena.** Kód je veřejný jen proto, že tak funguje GitHub Pages. Kopírování, úpravy, provozování kopie ani použití názvu a loga nejsou bez svolení autora dovoleny. Viz [LICENSE](LICENSE).
+
 
 **Funkce:** vektorová mapa s názvy hospod a shlukováním, barvy podle ceny, hledání s překlepy, hodnocení party (trubky, obsluha, pěna, atmosféra, záchody) a vtipný verdikt, jídlo, sdílení odkazem, dohledání podniků v OpenStreetMap, tmavý režim, instalace na plochu a provoz bez signálu.
 
