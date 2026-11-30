@@ -38,7 +38,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
-  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="90"></div>
@@ -103,14 +103,14 @@
     <div class="views" id="views" data-view="list">
       <section class="view view--list" aria-label="Seznam hospod">
         <div class="view__head">
-          <h2 class="h-title" id="listTitle">Hospody v okolí</h2>
-          <div class="view__tools">
+          <div class="view__titles">
+            <h2 class="h-title" id="listTitle">Hospody v okolí</h2>
             <p class="muted" id="count"></p>
-            <button class="filterbtn" id="filterBtn" aria-label="Filtry a řazení">
+          </div>
+          <button class="filterbtn" id="filterBtn" aria-label="Filtry a řazení">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
               <span>Filtry</span><b id="filterCount" hidden></b>
             </button>
-          </div>
         </div>
         <button class="guestbar" id="guestBar"><span>👋 Prohlížíš jako host</span><small>Přihlas se a můžeš přidávat, hodnotit a psát přátelům</small><b>Přihlásit</b></button>
         <div class="list" id="list"></div>
@@ -289,6 +289,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=23"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>

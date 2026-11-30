@@ -988,3 +988,10 @@ body.is-guest #meBtn { background: var(--surface-2); color: var(--ink-3); }
 .pending-alert i { font-style: normal; font-weight: 700; font-size: 13px; }
 #confirm { z-index: 90; }
 #guestGate { z-index: 85; }
+/* Hlavička seznamu: nadpis + počet pod sebou, Filtry vpravo */
+.view__head { align-items: center; }
+.view__titles { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.view__titles .h-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 24px; }
+.view__titles #count { margin: 0; font-size: 13px; }
+.view__head .filterbtn { flex: none; }
+@media (max-width: 420px) { .view__titles .h-title { font-size: 22px; } }

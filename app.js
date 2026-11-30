@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=13';
+import { createStore, isDemo } from './store.js?v=14';
 
 /* =========================================================
    Nastavení
@@ -2347,8 +2347,9 @@ function renderAdmin() {
       ${pf === 'pending' ? '<p class="fine" style="margin:0 2px 10px">Noví lidé, co se přihlásili. Udělej z nich Chábry, nebo je vyhoď.</p>' : ''}
       ${!shown.length ? '<p class="fine">Nikdo.</p>' : ''}
       <div class="minilist">${shown.map(x => {
-        const protectedUser = x.uid === me || x.uid === 'simon' || x.role === 'owner';
+        const protectedUser = x.uid === me || x.uid === 'simon' || x.role === 'owner' || x.founder;
         const ban = state.bans.get(x.uid);
+        const canLinkSimon = !!state.profiles.simon && x.uid !== 'simon' && x.uid !== me && !ban && !x.founder;
         return `<div class="admin-row${ban ? ' is-banned' : ''}">
         <div class="admin-row__main" data-profile="${esc(x.uid)}">${avatarHtml(x.uid)}<div><b>${esc(x.name || '?')}${isChabr(x.uid) ? ' <span class="tagchip">🍺 Chábr</span>' : isPending(x.uid) ? ' <span class="tagchip tagchip--new">nový</span>' : ''}</b><span class="muted">${rankFor(x.st.points).name} · ${x.st.pubs} ${plural(x.st.pubs, 'hospoda', 'hospody', 'hospod')}${x.createdAt ? ' · od ' + fmtDate(x.createdAt) : ''}</span>${x.uid !== 'simon' ? `<span class="muted">Naposledy aktivní: ${lastSeenText(x.lastSeen)}</span>` : ''}${ban ? `<span class="muted">Vyhozen(a) ${agoShort(ban.at)}</span>` : ''}${x.bio ? `<span class="muted">„${esc(x.bio)}“</span>` : ''}</div></div>
         <div class="admin-row__acts">
@@ -2356,6 +2357,8 @@ function renderAdmin() {
           ${!protectedUser && !ban && x.role === 'chabr' ? `<button class="btn btn--ghost" data-admin="unchabr" data-uid="${esc(x.uid)}">Odebrat Chábra</button>` : ''}
           ${!protectedUser && !ban ? `<button class="btn btn--danger" data-admin="kick" data-uid="${esc(x.uid)}">Vyhodit</button>` : ''}
           ${ban ? `<button class="btn" data-admin="unban" data-uid="${esc(x.uid)}">Vrátit do party</button>` : ''}
+          ${canLinkSimon ? `<button class="btn btn--ghost" data-admin="linksimon" data-uid="${esc(x.uid)}">🏅 Tohle je Šimon</button>` : ''}
+          ${x.uid === 'simon' ? '<span class="fine">Zástupný profil bez účtu. Až se Šimon přihlásí, klepni u něj na „Tohle je Šimon“.</span>' : ''}
           ${x.nameChangedAt ? `<button class="btn btn--ghost" data-admin="unlock" data-uid="${esc(x.uid)}">Povolit změnu přezdívky</button>` : ''}
           ${safePhoto(x.photo) ? `<button class="btn btn--ghost" data-admin="nophoto" data-uid="${esc(x.uid)}">Odebrat fotku</button>` : ''}
           ${x.bio ? `<button class="btn btn--ghost" data-admin="nobio" data-uid="${esc(x.uid)}">Smazat bio</button>` : ''}
@@ -2403,6 +2406,31 @@ async function adminAction(btn) {
         await Promise.all(theirs.map(p => store.deletePub(p.id)));
       }
       toast(`${name} vyhozen(a).`);
+      return;
+    }
+    if (act === 'linksimon') {
+      const name = nameOf(uid);
+      const sim = profileOf('simon');
+      const pubs = (state.pubs || []).filter(p => p.addedBy === 'simon' || p.verifiedBy === 'simon' || (p.taps || []).some(t => t.by === 'simon'));
+      if (!(await confirmDialog(`Převést Šimonův profil na účet „${name}“? Přejde na něj ${pubs.length} ${plural(pubs.length, 'hospoda', 'hospody', 'hospod')}, odznak Zakladatel a bio.`, 'Převést'))) return;
+      toast('Převádím…');
+      for (const p of pubs) {
+        const upd = {};
+        if (p.addedBy === 'simon') upd.addedBy = uid;
+        if (p.verifiedBy === 'simon') upd.verifiedBy = uid;
+        if ((p.taps || []).some(t => t.by === 'simon')) upd.taps = p.taps.map(t => (t.by === 'simon' ? { ...t, by: uid } : t));
+        await store.updatePub(p.id, upd);
+      }
+      const mine = profileOf(uid);
+      await store.saveProfile(uid, {
+        founder: true, role: 'chabr',
+        ...(mine.bio ? {} : sim.bio ? { bio: sim.bio } : {}),
+        ...(sim.color ? { color: sim.color } : {}),
+        ...(mine.createdAt && sim.createdAt && sim.createdAt < mine.createdAt ? { createdAt: sim.createdAt } : {}),
+      });
+      await store.deleteProfile('simon');
+      haptic([10, 40, 10]);
+      toast(`Hotovo. ${name} je Šimon, zakladatel. 🏅`);
       return;
     }
     if (act === 'unban') { await store.unban(uid); toast(`${nameOf(uid)} je zpátky.`); return; }

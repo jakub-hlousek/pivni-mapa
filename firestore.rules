@@ -175,13 +175,16 @@ service cloud.firestore {
         && okPub(request.resource.data);
       // Ceny a nabídku může doplnit kdokoli z party. Polohu mění jen autor nebo správce.
       allow update: if member()
-        && request.resource.data.addedBy == resource.data.addedBy
+        // Autor se nemění. Výjimka: správce převádí Šimonův zástupný profil na jeho skutečný účet.
+        && (request.resource.data.addedBy == resource.data.addedBy
+            || (admin() && resource.data.addedBy == 'simon'))
         && request.resource.data.createdAt == resource.data.createdAt
         && (admin() || resource.data.addedBy == request.auth.uid
             || (request.resource.data.lat == resource.data.lat
                 && request.resource.data.lng == resource.data.lng))
         && (request.resource.data.verifiedBy == resource.data.verifiedBy
-            || request.resource.data.verifiedBy == request.auth.uid)
+            || request.resource.data.verifiedBy == request.auth.uid
+            || (admin() && resource.data.verifiedBy == 'simon'))
         && okPub(request.resource.data);
       allow delete: if member() && (resource.data.addedBy == request.auth.uid || admin());
 

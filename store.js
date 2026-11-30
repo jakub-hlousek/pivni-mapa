@@ -58,6 +58,7 @@ async function createFirebaseStore() {
       return s.exists() ? s.data() : null;
     },
     saveProfile: (uid, data) => bg(F.setDoc(F.doc(db, 'profiles', uid), data, { merge: true })),
+    deleteProfile: uid => bg(F.deleteDoc(F.doc(db, 'profiles', uid))),
     onProfiles: (cb, onErr) => F.onSnapshot(F.collection(db, 'profiles'), s => {
       const map = {};
       s.forEach(d => { map[d.id] = d.data(); });
@@ -176,6 +177,7 @@ function createDemoStore() {
 
     async getProfile(uid) { return state.profiles[uid] || null; },
     async saveProfile(uid, data) { state.profiles[uid] = { ...state.profiles[uid], ...data }; save(); },
+    async deleteProfile(uid) { delete state.profiles[uid]; save(); },
     onProfiles: cb => watch(() => cb({ ...state.profiles })),
 
     onPubs: cb => watch(() => cb(state.pubs.map(p => ({ ...p })))),
