@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Zaplout · pivní mapa od chábrů</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://*.firebaseapp.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://tiles.openfreemap.org https://photon.komoot.io https://overpass-api.de https://cdn.jsdelivr.net https://www.gstatic.com https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; child-src 'self' blob:; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com https://*.firebaseapp.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://tiles.openfreemap.org https://photon.komoot.io https://overpass-api.de https://commons.wikimedia.org https://cdn.jsdelivr.net https://www.gstatic.com https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; child-src 'self' blob:; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; manifest-src 'self'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Zaplout">
@@ -45,7 +45,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="modulepreload" href="store.js?v=17">
-  <link rel="stylesheet" href="styles.css?v=31">
+  <link rel="stylesheet" href="styles.css?v=33">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="79"></div>
@@ -147,7 +147,7 @@
         <div class="list" id="list"></div>
         <section class="nearby" id="nearby" hidden aria-label="Hospody v okolí, které na mapě ještě nejsou"></section>
         <p class="tribute">Základy téhle mapy existují díky <b>Šimonovi</b> a <b>Jáchymovi</b>. Na zdraví!</p>
-        <p class="sig">Zaplout · © 2026 <b>truffyx</b></p>
+        <p class="sig"><button type="button" class="sig__link" data-legal>Zaplout · © 2026 <b>truffyx</b> · Autorská práva a zdroje</button></p>
       </section>
       <section class="view view--detail" aria-label="Detail hospody">
         <div class="view__bar">
@@ -218,7 +218,7 @@
 
       <p class="fine demo-note">Ukázkový režim: data se ukládají jen v tomhle prohlížeči.</p>
       <p class="fine landing__foot">Základy téhle mapy existují díky Šimonovi a Jáchymovi. Na zdraví! 🍻</p>
-      <p class="fine landing__foot sig">Zaplout · © 2026 <b>truffyx</b></p>
+      <p class="fine landing__foot sig"><button type="button" class="sig__link" data-legal>Zaplout · © 2026 <b>truffyx</b> · Autorská práva</button></p>
     </div>
   </div>
 
@@ -351,6 +351,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=35"></script>
+  <script type="module" src="app.js?v=37"></script>
 </body>
 </html>

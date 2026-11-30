@@ -3115,16 +3115,142 @@ function photosHtml(p) {
 
 // Fotka vchodu: nejnovější fotka označená jako vchod (ukazuje se velká nahoře v detailu).
 const entrancePhoto = pubId => (state.photos?.[pubId] || []).filter(x => x.kind === 'vchod' && safePhoto(x.thumb)).at(-1);
+/* ---------- Fotka z webu, když parta ještě nic nenafotila ----------
+   Zdroj: OpenStreetMap (štítky image / wikimedia_commons u podniku) a Wikimedia Commons
+   (fotky v okolí, jejichž název obsahuje jméno hospody). Obojí je volně k použití s uvedením autora.
+   Hledá se podle polohy HOSPODY, nikdy podle polohy uživatele. Výsledek se pamatuje 14 dní. */
+const WEB_PHOTO_KEY = 'zaplout-webphoto-v1';
+const WEB_PHOTO_TTL = 14 * 86400000;
+const webPhotoCache = (() => { try { return JSON.parse(localStorage.getItem(WEB_PHOTO_KEY)) || {}; } catch { return {}; } })();
+const webPhotoPending = new Set();
+const GENERIC_WORDS = /\b(restaurace|restaurant|hospoda|hostinec|pivnice|pub|bar|na|u|v|the|a|pod|nad|hotel|kavarna|bistro)\b/g;
+const keyWords = name => norm(name).replace(GENERIC_WORDS, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 4);
+function cachedWebPhoto(p) {
+  const c = webPhotoCache[p.id];
+  return c && Date.now() - c.at < WEB_PHOTO_TTL && c.lat === p.lat ? c : null;
+}
+function storeWebPhoto(p, photo) {
+  webPhotoCache[p.id] = { ...(photo || {}), none: !photo, at: Date.now(), lat: p.lat };
+  try { localStorage.setItem(WEB_PHOTO_KEY, JSON.stringify(webPhotoCache)); } catch { /* plno */ }
+}
+async function commonsInfo(params) {
+  const q = new URLSearchParams({ action: 'query', format: 'json', origin: '*', prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: '900', ...params });
+  const j = await (await fetch(`https://commons.wikimedia.org/w/api.php?${q}`)).json();
+  if (j?.error) throw new Error(j.error.code); // např. „too busy“ – zkusit jindy, neukládat „nic není“
+  const pages = Object.values(j?.query?.pages || {});
+  return pages.filter(x => x.imageinfo?.[0]?.thumburl && /\.(jpe?g|png|webp)$/i.test(x.title));
+}
+function commonsPhoto(page, via) {
+  const ii = page.imageinfo[0], m = ii.extmetadata || {};
+  const strip = s => String(s || '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return { url: ii.thumburl, link: ii.descriptionurl, author: strip(m.Artist?.value), license: strip(m.LicenseShortName?.value), via };
+}
+// Vrací fotku, null (opravdu nic není) nebo undefined (služba nejela – zkusit příště).
+async function findWebPhoto(p) {
+  let failed = false;
+  // 1) OpenStreetMap: podnik v okruhu 60 m se stejným jménem a odkazem na fotku.
+  try {
+    const q = `[out:json][timeout:10];nwr(around:60,${p.lat},${p.lng})[name][~"^(amenity|tourism)$"~"."];out tags 15;`;
+    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
+    const els = (await r.json()).elements || [];
+    const kw = keyWords(p.name);
+    const el = els.find(e => kw.some(w => norm(e.tags.name).includes(w))) || (els.length === 1 ? els[0] : null);
+    const t = el?.tags || {};
+    const file = (t.wikimedia_commons || '').match(/^File:(.+)$/i)?.[1]
+      || (t.image || '').match(/commons\.wikimedia\.org\/wiki\/File:([^?#]+)/i)?.[1];
+    if (file) {
+      const [pg] = await commonsInfo({ titles: 'File:' + decodeURIComponent(file).replace(/_/g, ' ') });
+      if (pg) return commonsPhoto(pg, 'OpenStreetMap');
+    }
+    if (/^https:\/\/[^\s]+\.(jpe?g|png|webp)(\?.*)?$/i.test(t.image || '')) return { url: t.image, link: t.image, author: '', license: '', via: 'OpenStreetMap' };
+  } catch { failed = true; /* Overpass nedostupný – zkusíme Commons */ }
+  // 2) Wikimedia Commons: fotky do 120 m, jejichž název obsahuje jméno hospody.
+  try {
+    const kw = keyWords(p.name);
+    if (!kw.length) return null;
+    const pages = await commonsInfo({ generator: 'geosearch', ggscoord: `${p.lat}|${p.lng}`, ggsradius: '120', ggsnamespace: '6', ggslimit: '30' });
+    const hit = pages.find(x => kw.some(w => norm(x.title).includes(w)));
+    if (hit) return commonsPhoto(hit, 'Wikimedia Commons');
+  } catch { failed = true; }
+  return failed ? undefined : null;
+}
+/* ---------- Autorská práva a zdroje ---------- */
+function openLegal() {
+  setPage('legal', () => openLegal());
+  $('#pageBody').innerHTML = `<article class="legal">
+    <h2 class="h-title">Autorská práva a zdroje</h2>
+    <section>
+      <h3>© 2026 truffyx (Jakub Hloušek)</h3>
+      <p>Kód, design, logo „zaplout“ a texty aplikace jsou autorským dílem truffyx. Autorské právo vzniká samo okamžikem vytvoření díla, bez registrace (autorský zákon č.&nbsp;121/2000&nbsp;Sb.). Kód je na GitHubu veřejně k nahlédnutí, ale <b>není volně k použití</b> – kopírovat, upravovat nebo provozovat kopii jde jen se souhlasem autora.</p>
+      <p><a href="https://github.com/jakub-hlousek/pivni-mapa/blob/main/LICENSE" target="_blank" rel="noopener">Celé licenční podmínky (LICENSE) ↗</a></p>
+      <p class="fine">Název „Zaplout“ není registrovaná ochranná známka.</p>
+    </section>
+    <section>
+      <h3>Příspěvky party</h3>
+      <p>Fotky, hodnocení, ceny a texty patří tomu, kdo je přidal. Přidáním souhlasíš, že se zobrazí ostatním v aplikaci. Kdo chce něco svého smazat, napíše správci.</p>
+    </section>
+    <section>
+      <h3>Použité zdroje</h3>
+      <ul>
+        <li>Mapová data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">přispěvatelé OpenStreetMap</a> (ODbL), dlaždice <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a></li>
+        <li>Zobrazení mapy: <a href="https://maplibre.org" target="_blank" rel="noopener">MapLibre GL JS</a> (BSD-3)</li>
+        <li>Hledání adres: <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon / komoot</a>, tipy v okolí: Overpass API (data OpenStreetMap)</li>
+        <li>Fotky z webu: <a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikimedia Commons</a> – autor a licence jsou vždy u fotky</li>
+        <li>Písmo loga Archivo Black a písmo Plus Jakarta Sans (SIL Open Font License)</li>
+        <li>Přihlášení a databáze: Google Firebase</li>
+        <li>Hospodský kvíz: jen odkazy na <a href="https://www.hospodskykviz.cz" target="_blank" rel="noopener">hospodskykviz.cz</a>, s pořadateli nejsme nijak spojeni</li>
+      </ul>
+    </section>
+  </article>`;
+  openModal('page');
+  $('#pageBody').scrollTop = 0;
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-legal]')) openLegal(); });
+
+// Fotka z webu, která se nenačte (smazaná, blokovaná), se prostě schová.
+document.addEventListener('error', e => {
+  if (e.target?.matches?.('.hero--web img')) e.target.closest('.hero').hidden = true;
+}, true);
+function loadWebPhoto(p) {
+  if (cachedWebPhoto(p) || webPhotoPending.has(p.id) || !navigator.onLine) return;
+  webPhotoPending.add(p.id);
+  // Jedno hledání po druhém – veřejné služby nechceme zahltit (třeba při přejíždění myší po mapě).
+  loadWebPhoto.chain = (loadWebPhoto.chain || Promise.resolve()).then(() => findWebPhoto(p)).then(photo => {
+    if (photo !== undefined) storeWebPhoto(p, photo);
+    if (!photo) { setTimeout(() => webPhotoPending.delete(p.id), 120000); return; }
+    webPhotoPending.delete(p.id);
+    for (const el of $$(`[data-hero="${CSS.escape(p.id)}"]`)) el.outerHTML = heroHtml(p, el.classList.contains('hero--sm'));
+  });
+}
+
 function heroHtml(p, compact) {
   const e = entrancePhoto(p.id);
   if (e) {
     return `<figure class="hero${compact ? ' hero--sm' : ''}">
       <button class="hero__img" data-photo-open="${esc(e.id)}" aria-label="Zvětšit fotku vchodu"><img src="${esc(e.thumb)}" alt="Vchod: ${esc(p.name)}"></button>
-      <figcaption><span>🚪 Vchod · ${esc(nameOf(e.by))} · ${ago(e.at)}</span>${compact ? '' : `<label class="hero__redo"><input type="file" accept="image/*" capture="environment" data-photo-add="${esc(p.id)}" data-kind="vchod" hidden>Vyfotit znovu</label>`}</figcaption>
+      <figcaption><span>🚪 Vchod · ${esc(nameOf(e.by))} · ${ago(e.at)}</span>${compact ? '' : `<label class="hero__redo"><input type="file" accept="image/*" capture="environment" data-photo-add="${esc(p.id)}" data-kind="vchod" hidden>Vyfotit vchod</label>`}</figcaption>
     </figure>`;
   }
-  if (compact) return '';
-  return `<div class="hero hero--empty">
+  // Bez fotky vchodu: poslední fotka od party.
+  const any = (state.photos?.[p.id] || []).filter(x => safePhoto(x.thumb)).at(-1);
+  if (any) {
+    return `<figure class="hero${compact ? ' hero--sm' : ''}">
+      <button class="hero__img" data-photo-open="${esc(any.id)}" aria-label="Zvětšit fotku"><img src="${esc(any.thumb)}" alt="${esc(p.name)}"></button>
+      <figcaption><span>📷 ${esc(nameOf(any.by))} · ${ago(any.at)}</span>${compact ? '' : `<label class="hero__redo"><input type="file" accept="image/*" capture="environment" data-photo-add="${esc(p.id)}" data-kind="vchod" hidden>🚪 Vyfotit vchod</label>`}</figcaption>
+    </figure>`;
+  }
+  // Ani to ne: fotka z webu (OpenStreetMap / Wikimedia Commons).
+  const w = cachedWebPhoto(p);
+  if (w && !w.none) {
+    const credit = [w.author, w.license].filter(Boolean).join(' · ');
+    return `<figure class="hero hero--web${compact ? ' hero--sm' : ''}" data-hero="${esc(p.id)}">
+      <a class="hero__img" href="${esc(w.link)}" target="_blank" rel="noopener" aria-label="Fotka na ${esc(w.via)}"><img src="${esc(w.url)}" alt="${esc(p.name)}" referrerpolicy="no-referrer"></a>
+      <figcaption><a href="${esc(w.link)}" target="_blank" rel="noopener">📷 ${esc(w.via)}${credit ? ` · ${esc(credit)}` : ''} ↗</a>${compact ? '' : `<label class="hero__redo"><input type="file" accept="image/*" capture="environment" data-photo-add="${esc(p.id)}" data-kind="vchod" hidden>🚪 Vyfotit vchod</label>`}</figcaption>
+    </figure>`;
+  }
+  loadWebPhoto(p);
+  if (compact) return `<span hidden data-hero="${esc(p.id)}" class="hero--sm"></span>`;
+  return `<div class="hero hero--empty" data-hero="${esc(p.id)}">
     <div class="hero__empty">
       <span class="hero__door">🚪</span>
       <b>Jak vypadá vchod?</b>

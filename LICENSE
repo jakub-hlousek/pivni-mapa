@@ -1,14 +1,21 @@
 Zaplout — pivní mapa od chábrů
 Copyright (c) 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena.
 
-Tento kód, design, logo „zaplout“, texty a data jsou autorským dílem
+Kód, design, logo „zaplout“ a texty aplikace jsou autorským dílem
 truffyx (Jakub Hloušek). Zveřejnění na GitHubu NEZNAMENÁ udělení licence.
 
 Bez předchozího písemného souhlasu autora je zakázáno:
   • kopírovat, upravovat, šířit nebo znovu publikovat kód či jeho části,
   • provozovat kopii aplikace nebo z ní odvozenou aplikaci,
-  • používat název „Zaplout“, logo, grafiku a texty,
-  • stahovat a dále používat data z databáze (hospody, ceny, hodnocení, fotky).
+  • používat logo, grafiku a texty aplikace,
+  • hromadně stahovat a dále používat obsah databáze aplikace.
+
+Příspěvky uživatelů (fotky, hodnocení, ceny, texty) zůstávají jejich
+autorům; přidáním do aplikace souhlasí s jejich zobrazením v aplikaci.
+
+Knihovny, písma a mapová data třetích stran mají vlastní licence
+(MapLibre GL JS – BSD-3, OpenStreetMap – ODbL, Archivo Black a
+Plus Jakarta Sans – SIL OFL, Wikimedia Commons – licence u každé fotky).
 
 Prohlížet kód pro osobní poučení je dovoleno.
 Kontakt pro svolení: github.com/jakub-hlousek
@@ -17,8 +24,10 @@ Kontakt pro svolení: github.com/jakub-hlousek
 
 Copyright (c) 2026 truffyx (Jakub Hloušek). All rights reserved.
 
-This source code, design, the "zaplout" logo, texts and data are the
-proprietary work of truffyx (Jakub Hloušek). Publishing on GitHub does NOT
-grant any licence. No permission is granted to copy, modify, distribute,
-host or create derivative works without prior written consent of the author.
+The source code, design, the "zaplout" logo and the texts of this app are
+the work of truffyx (Jakub Hloušek). Publishing on GitHub does NOT grant
+any licence. No permission is granted to copy, modify, distribute, host or
+create derivative works without prior written consent of the author.
+User contributions (photos, ratings, prices, texts) remain their authors'.
+Third-party libraries, fonts and map data are under their own licences.
 Viewing the code for personal learning is permitted.
