@@ -950,6 +950,7 @@ function renderChips() {
 }
 
 function renderAvatar() {
+  renderDock();
   const b = $('#meBtn');
   if (isGuest()) { b.textContent = '?'; b.setAttribute('aria-label', 'Host: přihlásit se'); return; }
   const p = myProfile();
@@ -2239,12 +2240,103 @@ function renderPresence() {
   el.hidden = !on && !all;
   el.innerHTML = `<i class="live${on ? '' : ' off'}"></i><b>${on}</b> online${all ? `<span class="sep">·</span>${all} ${plural(all, 'chábr', 'chábři', 'chábrů')} v partě` : ''}`;
   if (state.page === 'chats') renderChats();
+  renderDock();
 }
 function startHeartbeat() {
   const beat = () => { if (document.visibilityState === 'visible' && state.user && !isGuest()) store.heartbeat(state.user.uid).catch(() => {}); };
   beat();
   heartbeatT = setInterval(beat, HEARTBEAT_MS);
   document.addEventListener('visibilitychange', beat);
+}
+
+/* =========================================================
+   Parta: samostatná část vpravo (přátelé, kdo je online, zprávy, aktivita)
+   Na počítači šuplík vpravo, který neblokuje mapu; na mobilu přes celou obrazovku.
+   ========================================================= */
+const SOCIAL_TABS = [['friends', 'Přátelé'], ['chats', 'Zprávy'], ['activity', 'Aktivita']];
+function socialPeople() {
+  const me = state.user?.uid, fr = friendIds();
+  const all = Object.keys(state.profiles).filter(u => u !== me && u !== 'simon' && !isBannedUid(u));
+  const online = all.filter(isOnline).sort((a, b) => (fr.has(b) - fr.has(a)) || (state.presence.get(b) || 0) - (state.presence.get(a) || 0));
+  return { all, online, fr };
+}
+function renderDock() {
+  const dock = $('#dock');
+  if (!dock) return;
+  const off = !state.user || isGuest();
+  $('#dockFab').hidden = off;
+  if (off) { dock.hidden = true; return; }
+  dock.hidden = false;
+  const { online } = socialPeople();
+  const unread = unreadChats().length, reqs = incomingRequests().length;
+  const faces = online.slice(0, 3);
+  $('#dockPeople').innerHTML = `${faces.length
+    ? faces.map((u, i) => `<span class="dock__face" style="z-index:${5 - i}">${avatarHtml(u, 'avatar--sm')}<i class="online-dot"></i></span>`).join('')
+    : '<span class="dock__icon">👥</span>'}
+    <span class="dock__count">${onlineCount() ? `${onlineCount()} online` : 'Parta'}</span>${reqs ? `<b class="dock__badge">${reqs}</b>` : ''}`;
+  $('#dockChats').innerHTML = `<span class="dock__icon">💬</span>${unread ? `<b class="dock__badge">${unread}</b>` : ''}`;
+  $('#dockFab').innerHTML = `<span class="dock__icon">👥</span>${unread + reqs ? `<b class="dock__badge">${unread + reqs}</b>` : online.length ? `<i class="online-dot"></i>` : ''}`;
+  $('#dockFab').setAttribute('aria-label', `Parta${unread + reqs ? ` (${unread + reqs} novinek)` : ''}`);
+  if (state.page === 'social') renderSocial(true);
+}
+function openSocial(tab) {
+  if (needAccount('people')) return;
+  closeProfileMenu();
+  state.socialTab = tab || state.socialTab || 'friends';
+  setPage('social', () => openSocial(state.socialTab));
+  // Na počítači je Parta „přišpendlená“ vpravo a mapa zůstává použitelná.
+  $('#page').classList.toggle('dock-mode', isDesktop());
+  renderSocial();
+  openModal('page');
+  $('#pageBody').scrollTop = 0;
+  if (state.socialTab === 'activity') loadGlobalStats().then(() => { if (state.page === 'social') renderSocial(true); });
+}
+function renderSocial(keep) {
+  const tab = state.socialTab;
+  const unread = unreadChats().length, reqs = incomingRequests().length;
+  const { online } = socialPeople();
+  const scroll = keep ? $('#pageBody').scrollTop : 0;
+  $('#pageBody').innerHTML = `<div class="social">
+    <header class="social__head">
+      <h2 class="h-title">Parta</h2>
+      <span class="muted"><i class="live${onlineCount() ? '' : ' off'}"></i> ${onlineCount()} online</span>
+    </header>
+    <div class="seg-tabs" role="tablist">${SOCIAL_TABS.map(([k, l]) => {
+      const n = k === 'chats' ? unread : k === 'friends' ? reqs : 0;
+      return `<button role="tab" aria-selected="${tab === k}" data-stab="${k}">${l}${n ? ` <b class="count-badge">${n}</b>` : ''}</button>`;
+    }).join('')}</div>
+    <div id="socialInner" class="social__inner"></div>
+  </div>`;
+  if (tab === 'chats') renderChats();
+  else if (tab === 'activity') renderActivity();
+  else $('#socialInner').innerHTML = friendsTabHtml();
+  if (keep) $('#pageBody').scrollTop = scroll;
+}
+function friendsTabHtml() {
+  const { all, online, fr } = socialPeople();
+  const inc = incomingRequests();
+  const row = (u, extra) => `<div class="friend">
+      <button class="friend__who" data-profile="${esc(u)}"><span class="av-wrap">${avatarHtml(u, 'avatar--sm')}${isOnline(u) ? '<i class="online-dot"></i>' : ''}</span><span><b>${esc(nameOf(u))}</b>${extra ? `<small class="muted">${extra}</small>` : ''}</span></button>
+      <div class="friend__acts">${friendButtons(u)}</div>
+    </div>`;
+  const seen = u => isOnline(u) ? '🟢 online' : profileOf(u).lastSeen ? 'aktivní ' + agoShort(profileOf(u).lastSeen) : rankFor(statsFor(u).points).name;
+  const friends = [...fr].sort((a, b) => (isOnline(b) - isOnline(a)) || (profileOf(b).lastSeen || 0) - (profileOf(a).lastSeen || 0));
+  const others = all.filter(u => !fr.has(u) && friendRel(u) === 'none');
+  return `
+    ${inc.length ? `<section class="friend-req"><span class="label">Žádosti o přátelství</span>${inc.map(f => row(f.from, agoShort(f.at))).join('')}</section>` : ''}
+    <section class="section section--tight">
+      <div class="section__head"><span class="label">Teď online</span><span class="muted">${online.length}</span></div>
+      ${online.length ? `<div class="online-strip">${online.slice(0, 12).map(u => `<button class="online-strip__item" data-profile="${esc(u)}"><span class="av-wrap">${avatarHtml(u)}<i class="online-dot"></i></span><small>${esc(nameOf(u))}</small></button>`).join('')}</div>`
+        : '<p class="fine">Nikdo zrovna nezaplouvá. Pozvi chábry! <button class="linkbtn" data-go="invite">Pozvat</button></p>'}
+    </section>
+    <section class="section section--tight">
+      <div class="section__head"><span class="label">Přátelé</span><span class="muted">${fr.size}</span></div>
+      ${friends.length ? friends.map(u => row(u, seen(u))).join('') : '<p class="fine">Zatím nikoho. Přidej si partu níž.</p>'}
+    </section>
+    ${others.length ? `<section class="section section--tight">
+      <div class="section__head"><span class="label">Další z party</span><span class="muted">${others.length}</span></div>
+      ${others.slice(0, 30).map(u => row(u, seen(u))).join('')}
+    </section>` : ''}`;
 }
 
 /* =========================================================
@@ -2275,20 +2367,16 @@ function leaveChat() {
 }
 function autoGrow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 140) + 'px'; }
 
-function openChats() {
-  closeProfileMenu();
-  setPage('chats', () => openChats());
-  renderChats();
-  openModal('page');
-  $('#pageBody').scrollTop = 0;
-}
+// Zprávy žijí v Partě (záložka Zprávy).
+function openChats() { openSocial('chats'); }
 function renderChats() {
   const me = state.user.uid;
   const ids = [...friendIds()].sort((a, b) => (chatOf(b)?.lastAt || 0) - (chatOf(a)?.lastAt || 0));
   const unread = new Set(unreadChats().map(c => c.id));
-  $('#pageBody').innerHTML = `<div class="chats">
-    <h2 class="h-title">Zprávy</h2>
-    <p class="muted" style="margin:4px 0 14px">Domluvte se, kam se jde. Psát si můžou jen přátelé.</p>
+  const inSocial = state.page === 'social';
+  (inSocial ? $('#socialInner') : $('#pageBody')).innerHTML = `<div class="chats">
+    ${inSocial ? '' : `<h2 class="h-title">Zprávy</h2>
+    <p class="muted" style="margin:4px 0 14px">Domluvte se, kam se jde. Psát si můžou jen přátelé.</p>`}
     ${ids.length ? `<div class="chatlist">${ids.map((u, i) => {
       const c = chatOf(u);
       const un = unread.has(c?.id);
@@ -2478,9 +2566,10 @@ function renderActivity() {
     </button>`;
   });
   const tabs = [['friends', '👥 Přátelé'], ['all', 'Všichni'], ['mine', 'Moje']];
-  $('#pageBody').innerHTML = `<div class="activity">
-    <h2 class="h-title">Aktivita</h2>
-    <p class="muted" style="margin:4px 0 14px">Co se v partě děje: nové hospody, ověřené ceny, hodnocení a jídla.</p>
+  const inSocial = state.page === 'social';
+  (inSocial ? $('#socialInner') : $('#pageBody')).innerHTML = `<div class="activity">
+    ${inSocial ? '' : `<h2 class="h-title">Aktivita</h2>
+    <p class="muted" style="margin:4px 0 14px">Co se v partě děje: nové hospody, ověřené ceny, hodnocení a jídla.</p>`}
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button class="chip chip--flat" role="tab" aria-selected="${tab === k}" data-acttab="${k}">${l}</button>`).join('')}</div>
     ${!globalStats ? '<p class="fine">Načítám hodnocení a jídla…</p>' : ''}
     <div class="feed">${html || (tab === 'friends' && !fr.size
@@ -2812,7 +2901,7 @@ function closeModal(id, { fromHistory = false } = {}) {
   if (!m.classList.contains('open')) return;
   if (!fromHistory) dropLayer(l => l.type === 'modal' && l.id === id);
   m.classList.remove('open');
-  if (id === 'page') { state.page = null; state.pageReopen = null; leaveChat(); }
+  if (id === 'page') { state.page = null; state.pageReopen = null; leaveChat(); m.classList.remove('dock-mode'); renderDock(); }
   lastFocus?.focus?.({ preventScroll: true });
 }
 function confirmDialog(text, okLabel = 'Smazat', { sub = '', tone = 'danger', cancel = 'Zpět' } = {}) {
@@ -2851,6 +2940,14 @@ function bindPages() {
     if (fb) { friendAction(fb); return; }
     const pfb = t.closest('[data-pf]');
     if (pfb) { state.peopleFilter = pfb.dataset.pf; state.adminTab = 'people'; renderAdmin(); return; }
+    const st = t.closest('[data-stab]');
+    if (st) {
+      state.socialTab = st.dataset.stab;
+      renderSocial();
+      if (state.socialTab === 'activity') loadGlobalStats().then(() => { if (state.page === 'social' && state.socialTab === 'activity') renderSocial(true); });
+      return;
+    }
+    if (t.closest('[data-go="invite"]')) { $('#inviteBtn').click(); return; }
     const at = t.closest('[data-acttab]');
     if (at) { state.actTab = at.dataset.acttab; renderActivity(); return; }
     const tab = t.closest('[data-tab]');
@@ -2916,7 +3013,11 @@ function bindUi() {
   });
   $('#shMore').onclick = () => doShare('more');
   $('#inviteBtn').onclick = () => openShare({ heading: 'Pozvat chábry', sub: 'Pošli kámošům odkaz na Zaplout', title: 'Zaplout', text: 'Chábři, máme vlastní pivní mapu 🍺 Kam dneska zaplujem?', url: location.origin + location.pathname });
-  $('#chatsBtn').onclick = () => openChats();
+  $('#chatsBtn').onclick = () => openSocial('chats');
+  $('#dockPeople').onclick = () => openSocial('friends');
+  $('#dockChats').onclick = () => openSocial('chats');
+  $('#dockAct').onclick = () => openSocial('activity');
+  $('#dockFab').onclick = () => openSocial(unreadChats().length ? 'chats' : 'friends');
   bindPages();
   document.addEventListener('pointerdown', e => {
     if (!$('#profileMenu').hidden && !e.target.closest('#profileMenu, #meBtn')) closeProfileMenu();

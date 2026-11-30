@@ -1066,3 +1066,61 @@ body.map-ready #map { opacity: 1; transform: none; }
 .tap__web a { color: inherit; }
 .tap--web .tap__price { opacity: .75; }
 .price--web { opacity: .8; }
+
+/* =========================================================
+   Parta vpravo
+   ========================================================= */
+.dock { display: none; }
+.dock-fab { position: relative; font-size: 18px; }
+.dock-fab .dock__icon { font-size: 18px; }
+.dock-fab .online-dot { right: 4px; bottom: 4px; width: 11px; height: 11px; }
+.dock__badge {
+  position: absolute; top: -4px; right: -4px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px;
+  border-radius: 10px; background: #E5484D; color: #fff; font-size: 11.5px; font-weight: 800; box-shadow: 0 0 0 2px var(--surface);
+  animation: pop .4s var(--spring) both;
+}
+@media (min-width: 900px) {
+  .dock-fab { display: none !important; }
+  .dock {
+    position: fixed; z-index: 15; right: 16px; top: 132px; display: grid; gap: 8px; justify-items: center;
+    padding: 8px; border-radius: 26px; background: var(--surface); box-shadow: var(--shadow-2);
+    transition: right .5s cubic-bezier(.32, .72, 0, 1), opacity .25s;
+    animation: rise .5s var(--ease) both;
+  }
+  .dock[hidden] { display: none; }
+  body.inspecting .dock { right: 412px; }
+  body.placing .dock { opacity: 0; pointer-events: none; }
+  .dock__people, .dock__btn {
+    position: relative; display: grid; justify-items: center; gap: 4px; width: 56px; padding: 6px 0; border: 0; border-radius: 18px;
+    background: none; color: var(--ink); font: inherit; cursor: pointer; transition: background .2s, transform .2s var(--spring);
+  }
+  .dock__people:hover, .dock__btn:hover { background: var(--surface-2); }
+  .dock__people:active, .dock__btn:active { transform: scale(.94); }
+  .dock__face { position: relative; display: block; margin-top: -10px; }
+  .dock__face:first-child { margin-top: 0; }
+  .dock__face .avatar { box-shadow: 0 0 0 2.5px var(--surface); }
+  .dock__face .online-dot { right: -2px; bottom: -2px; width: 10px; height: 10px; border-width: 2px; }
+  .dock__count { font-size: 10.5px; font-weight: 700; color: var(--ink-3); line-height: 1.1; text-align: center; }
+  .dock__icon { font-size: 20px; line-height: 1; display: grid; place-items: center; height: 32px; }
+  .dock__people .dock__badge, .dock__btn .dock__badge { top: 0; right: 4px; }
+  /* Parta jako přišpendlený šuplík: mapa a seznam vlevo zůstávají použitelné */
+  .modal--page.dock-mode { pointer-events: none; }
+  .modal--page.dock-mode .modal__backdrop { display: none; }
+  .modal--page.dock-mode .page__card { pointer-events: auto; width: 400px; top: 16px; bottom: 16px; right: 16px; border-radius: 26px; transform: translateX(calc(100% + 24px)); }
+  .modal--page.dock-mode.open .page__card { transform: none; }
+  body:has(.modal--page.dock-mode.open) .dock, body:has(.modal--page.dock-mode.open) .mapctl { opacity: 0; pointer-events: none; }
+}
+.social__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-right: 48px; margin-bottom: 12px; }
+.social__head .muted { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.seg-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-2); margin-bottom: 14px; position: sticky; top: -18px; z-index: 2; }
+.seg-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border: 0; border-radius: 11px; background: none; color: var(--ink-2); font: 600 13.5px var(--sans); cursor: pointer; transition: background .2s, color .2s; }
+.seg-tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); }
+.seg-tabs .count-badge { min-width: 18px; height: 18px; font-size: 11px; }
+.social__inner { animation: rise .3s var(--ease) both; }
+.section--tight { margin-top: 14px; }
+.online-strip { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; }
+.online-strip::-webkit-scrollbar { display: none; }
+.online-strip__item { display: grid; justify-items: center; gap: 5px; width: 62px; flex: none; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.online-strip__item small { font-size: 11.5px; font-weight: 600; max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.online-strip__item .online-dot { width: 13px; height: 13px; }
+@media (min-width: 900px) { .dock__people .dock__badge { right: auto; left: 0; } }
