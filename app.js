@@ -812,7 +812,10 @@ async function suggestPlaces(text) {
   if (text.trim().length < 2) { box.innerHTML = ''; return; }
   box.innerHTML = '<div class="suggest__hint">Hledám v mapových datech…</div>';
   try {
-    const results = (await osmSearch(text, ed.origin, { limit: 10, radius: 4000 })).slice(0, 5);
+    let results = await osmSearch(text, ed.origin, { limit: 10, radius: 4000 });
+    const core = coreName(text);
+    if (!results.length && core.length > 2 && core !== norm(text).trim()) results = await osmSearch(core, ed.origin, { limit: 10, radius: 4000 });
+    results = results.slice(0, 5);
     if (token !== ed.token) return; // mezitím se psalo dál
     ed.results = results;
     box.innerHTML = results.length
@@ -857,7 +860,12 @@ async function checkPositions() {
   for (const p of pubs) {
     body.innerHTML = `<p class="lead">Porovnávám s mapovými daty… ${done + 1}/${pubs.length}</p>${bar()}<p class="fine">${esc(p.name)}</p>`;
     try {
-      const m = bestMatch(p.name, await osmSearch(p.name, p, { limit: 10, radius: 1500 }));
+      let m = bestMatch(p.name, await osmSearch(p.name, p, { limit: 10, radius: 1500 }));
+      const core = coreName(p.name);
+      if (!m && core && core !== norm(p.name)) {
+        await new Promise(r => setTimeout(r, 1100));
+        m = bestMatch(p.name, await osmSearch(core, p, { limit: 10, radius: 1500 }));
+      }
       if (!m) missing++;
       else if (distance(p, m) > 40) found.push({ p, m, d: distance(p, m) });
     } catch { missing++; }
