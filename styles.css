@@ -1352,3 +1352,7 @@ body:has(.modal.open) .tour { opacity: 0; pointer-events: none; }
 .noprice b { font-size: 15px; }
 .noprice small { font-size: 13px; color: var(--ink-2); line-height: 1.35; }
 .pending-alert--price { margin-top: 10px; background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+/* „Z“ v hledání = tlačítko Domů */
+button.brand { padding: 2px; border: 0; border-radius: 9px; background: none; cursor: pointer; transition: transform .2s var(--spring); -webkit-tap-highlight-color: transparent; }
+button.brand:active { transform: scale(.88) rotate(-6deg); }
+@media (hover: hover) { button.brand:hover { transform: rotate(-6deg); } }

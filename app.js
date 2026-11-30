@@ -809,6 +809,34 @@ function mapPadding() {
 }
 
 // Při prvním načtení bez polohy ukázat hospody v okolí Ústí (ne celou republiku).
+// Klik na „Z“: zpátky na výchozí mapu – zavřít vše otevřené, zrušit hledání a filtry, mapu na okolí.
+function goHome() {
+  closeProfileMenu();
+  for (const m of $$('.modal.open')) closeModal(m.id);
+  if (state.openId) closeDetail();
+  if (typeof endPreview === 'function') endPreview();
+  const q = $('#q');
+  if (q) { q.value = ''; q.blur(); }
+  $('#qClear') && ($('#qClear').hidden = true);
+  Object.assign(state.filters, { q: '', level: null, type: null, friends: false, quiz: false, noprice: false, sort: 'near', beers: new Set() });
+  state.filters.tags.clear();
+  filtersChanged();
+  if (!isDesktop()) setSnap('half');
+  $$('.view--list').forEach(v => v.scrollTo({ top: 0, behavior: 'smooth' }));
+  $('#chips')?.scrollTo({ left: 0, behavior: 'smooth' });
+  if (!map || !state.mapReady) return;
+  if (state.pos) {
+    map.easeTo({ center: [state.pos.lng, state.pos.lat], zoom: 15, padding: mapPadding(), duration: 800 });
+  } else if (state.pubs?.length) {
+    const home = { lat: START.center[1], lng: START.center[0] };
+    const near = state.pubs.filter(p => distance(home, p) < 15000);
+    const list = near.length ? near : state.pubs;
+    const b = new maplibregl.LngLatBounds();
+    list.forEach(p => b.extend([p.lng, p.lat]));
+    map.fitBounds(b, { padding: mapPadding(), maxZoom: 15.5, duration: 900 });
+  }
+  haptic(8);
+}
 function fitToPubs() {
   if (state.hadCamera || state.pos || state.openId || state.pendingDeepLink || !state.pubs?.length) return;
   const run = () => {
@@ -3931,6 +3959,7 @@ function bindUi() {
       if (first) { q.blur(); openDetail(first.id); }
     }
   });
+  $('#homeBtn').onclick = goHome;
   $('#qClear').onclick = () => { q.value = ''; state.filters.q = ''; $('#qClear').hidden = true; render(); q.focus(); };
 
   $('#filterBtn').onclick = () => { renderFilterPanel(); openModal('filters'); };

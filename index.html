@@ -49,7 +49,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="modulepreload" href="store.js?v=17">
-  <link rel="stylesheet" href="styles.css?v=40">
+  <link rel="stylesheet" href="styles.css?v=41">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="79"></div>
@@ -60,9 +60,9 @@
   <!-- Horní lišta: hledání, filtry, profil -->
   <header class="top">
     <div class="searchbar">
-      <span class="brand" aria-hidden="true">
+      <button type="button" class="brand" id="homeBtn" aria-label="Zpět na úvodní mapu" title="Zpět na úvodní mapu">
         <img src="icon-small.svg" alt="" width="28" height="28">
-      </span>
+      </button>
       <input id="q" type="search" placeholder="Hledej hospodu nebo pivo" autocomplete="off" enterkeyhint="search" aria-label="Hledat hospodu nebo pivo">
       <button class="iconbtn clear" id="qClear" aria-label="Vymazat hledání" hidden>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -362,6 +362,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=46"></script>
+  <script type="module" src="app.js?v=47"></script>
 </body>
 </html>
