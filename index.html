@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body data-screen="loading">
 
@@ -42,6 +42,7 @@
       <div class="chips" id="chips"></div>
       <p class="count" id="count"></p>
       <div class="list" id="list"></div>
+      <p class="tribute">Základy téhle mapy položil <b>Šimon</b>. Na zdraví!</p>
     </main>
 
     <button class="fab" id="addBtn">+ Přidat hospodu</button>
@@ -60,6 +61,7 @@
       <div class="dots" aria-hidden="true"><i style="--c:#C8423B"></i><i style="--c:#2F6DB5"></i><i style="--c:#3C8A55"></i><i style="--c:#D98A1E"></i></div>
       <h1 class="display">Pivní <em>mapa</em></h1>
       <p class="lead">Hospody, které prověřila naše parta. Kde to je, co čepují a za kolik.</p>
+      <p class="tribute tribute--left">Základ položil Šimon.</p>
       <button class="btn btn--big" id="loginBtn">Přihlásit přes Google</button>
       <p class="demo-note">Ukázkový režim: data se ukládají jen v tomhle prohlížeči. Po vložení Firebase konfigurace se tu objeví přihlášení přes Google.</p>
     </div>
@@ -98,6 +100,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="app.js?v=2"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

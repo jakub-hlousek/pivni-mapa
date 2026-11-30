@@ -1,6 +1,6 @@
 // Datová vrstva: Firebase (ostrý provoz) nebo localStorage (ukázka).
 // Obě varianty mají stejné rozhraní, takže zbytek aplikace je neřeší.
-import { firebaseConfig } from './firebase-config.js?v=2';
+import { firebaseConfig } from './firebase-config.js?v=3';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 export const isDemo = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('VLOZ');
@@ -21,7 +21,7 @@ async function createFirebaseStore() {
   const list = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
 
   return {
-    onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, name: u.displayName || '' } : null)),
+    onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, name: u.displayName || '', email: u.email || '' } : null)),
     async signIn() {
       const provider = new A.GoogleAuthProvider();
       try {
@@ -77,7 +77,7 @@ function createDemoStore() {
 
   return {
     onUser: cb => { userCb = cb; cb(user); },
-    async signIn() { user = { uid: 'ja', name: '' }; userCb(user); },
+    async signIn() { user = { uid: 'ja', name: '', email: '' }; userCb(user); },
     async signOut() { user = null; userCb(null); },
 
     async getProfile(uid) { return state.profiles[uid] || null; },

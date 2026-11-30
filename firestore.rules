@@ -14,20 +14,31 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Správce mapy: smí přidávat Šimonovy hospody a mazat cokoli.
+    function admin() {
+      return request.auth != null && request.auth.token.email == 'tohlejekuba@gmail.com';
+    }
+
+    // Kdo smí vystupovat jako autor: sám za sebe, správce i za Šimona.
+    function asAuthor(uid) {
+      return uid == request.auth.uid || (admin() && uid == 'simon');
+    }
+
     function okText(v, max) {
       return v is string && v.size() <= max;
     }
 
     match /profiles/{uid} {
       allow read: if member();
-      allow write: if member() && request.auth.uid == uid
+      allow write: if member() && asAuthor(uid)
         && okText(request.resource.data.name, 24);
     }
 
     match /pubs/{pubId} {
       allow read: if member();
       allow create: if member()
-        && request.resource.data.addedBy == request.auth.uid
+        && asAuthor(request.resource.data.addedBy)
+        && asAuthor(request.resource.data.verifiedBy)
         && okText(request.resource.data.name, 60)
         && request.resource.data.lat is number
         && request.resource.data.lng is number
@@ -36,18 +47,21 @@ service cloud.firestore {
       // Ceny a nabídku může doplnit kdokoli z party, autora ani polohu ale nezmění.
       allow update: if member()
         && request.resource.data.addedBy == resource.data.addedBy
-        && request.resource.data.lat == resource.data.lat
-        && request.resource.data.lng == resource.data.lng
+        && (admin() || (request.resource.data.lat == resource.data.lat
+                        && request.resource.data.lng == resource.data.lng))
+        && (request.resource.data.verifiedBy == resource.data.verifiedBy
+            || request.resource.data.verifiedBy == request.auth.uid)
         && okText(request.resource.data.name, 60)
+        && okText(request.resource.data.note, 200)
         && request.resource.data.taps.size() <= 30;
-      allow delete: if member() && resource.data.addedBy == request.auth.uid;
+      allow delete: if member() && (resource.data.addedBy == request.auth.uid || admin());
 
       match /food/{foodId} {
         allow read: if member();
         allow create: if member()
           && request.resource.data.by == request.auth.uid
           && okText(request.resource.data.dish, 60);
-        allow delete: if member() && resource.data.by == request.auth.uid;
+        allow delete: if member() && (resource.data.by == request.auth.uid || admin());
       }
     }
   }

@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=2';
+import { createStore, isDemo } from './store.js?v=3';
 
 /* ---------- Nastavení ---------- */
 const TYPES = ['Hospoda', 'Pivnice', 'Craft bar', 'Restaurace', 'Bar'];
@@ -6,7 +6,8 @@ const TAGS = ['Zahrádka', 'Jídlo', 'Kuřácká', 'Nekuřácká', 'Šipky', 'Sp
 const COLORS = ['#C8423B', '#2F6DB5', '#3C8A55', '#D98A1E', '#7B4FB0', '#1F7A80', '#A0522D', '#C2407F'];
 const SIZES = [0.5, 0.4, 0.3];
 const PRICE_LEVELS = { cheap: 50, mid: 70 }; // Kč za přepočtený půllitr: do 50 = $, do 70 = $$, víc = $$$
-const DEFAULT_VIEW = [50.0835, 14.4341];
+const DEFAULT_VIEW = [50.6600, 14.0400]; // Ústí nad Labem
+const ADMIN_EMAIL = 'tohlejekuba@gmail.com';
 
 /* ---------- Stav ---------- */
 const state = {
@@ -281,7 +282,7 @@ function renderDetail() {
   if (!p) { closeDetail(); return; }
   const lvl = priceLevel(p);
   const verifier = p.verifiedBy || p.addedBy;
-  const mine = p.addedBy === state.user?.uid;
+  const mine = p.addedBy === state.user?.uid || state.user?.email === ADMIN_EMAIL;
   const taps = p.taps || [];
   const meta = [esc(p.type), lvlHtml(lvl), state.pos ? fmtDist(distance(state.pos, p)) : ''].filter(Boolean);
 
@@ -327,7 +328,7 @@ function renderDetail() {
     </div>
 
     <div class="d-foot">
-      <span>Přidáno ${fmtDate(p.createdAt)} · ${esc(nameOf(p.addedBy))}</span>
+      <span>Přidáno ${fmtDate(p.createdAt)} · ${esc(nameOf(p.addedBy))}${state.profiles[p.addedBy]?.founder ? ', zakladatel mapy' : ''}</span>
       ${mine ? `<button class="linkbtn danger" data-act="delete">Smazat</button>` : ''}
     </div>`;
 

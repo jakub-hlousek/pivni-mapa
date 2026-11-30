@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Import · Pivní mapa</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="styles.css?v=3">
+</head>
+<body data-screen="login">
+  <section class="screen" id="login" style="display:grid;place-items:center">
+    <div class="screen__inner">
+      <h1 class="display">Šimonův <em>základ</em></h1>
+      <p class="lead" id="msg">Načítám…</p>
+      <button class="btn btn--big" id="go" hidden></button>
+      <a class="linkbtn" href="./">Zpět na mapu</a>
+    </div>
+  </section>
+  <script type="module">
+    import { createStore } from './store.js?v=3';
+    import { SIMON_PUBS } from './import-data.js?v=3';
+
+    const ADMIN = 'tohlejekuba@gmail.com';
+    const msg = document.getElementById('msg');
+    const go = document.getElementById('go');
+    const store = await createStore();
+    let pubs = null;
+
+    store.onUser(user => {
+      if (!user) {
+        msg.textContent = 'Přihlas se stejným Google účtem jako na mapě.';
+        go.textContent = 'Přihlásit přes Google';
+        go.hidden = false;
+        go.onclick = () => store.signIn();
+        return;
+      }
+      if (user.email !== ADMIN) {
+        msg.textContent = 'Import může spustit jen správce mapy.';
+        go.hidden = true;
+        return;
+      }
+      store.onPubs(list => {
+        pubs = list;
+        const have = new Set(list.map(p => p.name));
+        const todo = SIMON_PUBS.filter(([name]) => !have.has(name));
+        if (!todo.length) {
+          msg.textContent = 'Hotovo. Všech ' + SIMON_PUBS.length + ' Šimonových hospod už je na mapě.';
+          go.hidden = true;
+          return;
+        }
+        msg.textContent = `Na mapu přibude ${todo.length} hospod od Šimona.`;
+        go.textContent = 'Importovat';
+        go.hidden = false;
+        go.onclick = () => run(user, todo);
+      });
+    });
+
+    async function run(user, todo) {
+      go.disabled = true;
+      try {
+        await store.saveProfile('simon', { name: 'Šimon', color: '#A0522D', founder: true });
+        const now = Date.now();
+        let i = 0;
+        for (const [name, type, lat, lng, note] of todo) {
+          msg.textContent = `Přidávám ${++i} / ${todo.length}: ${name}`;
+          await store.addPub({
+            name, type, lat, lng, note, tags: [], taps: [],
+            addedBy: 'simon', createdAt: now, verifiedAt: now, verifiedBy: 'simon',
+          });
+        }
+      } catch (err) {
+        console.error(err);
+        msg.textContent = 'Chyba: ' + (err.code || err.message);
+        go.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
