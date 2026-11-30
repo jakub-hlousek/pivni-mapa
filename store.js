@@ -1,0 +1,133 @@
+// Datová vrstva: Firebase (ostrý provoz) nebo localStorage (ukázka).
+// Obě varianty mají stejné rozhraní, takže zbytek aplikace je neřeší.
+import { firebaseConfig } from './firebase-config.js';
+
+const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+export const isDemo = !firebaseConfig.apiKey || firebaseConfig.apiKey.startsWith('VLOZ');
+
+export function createStore() {
+  return isDemo ? createDemoStore() : createFirebaseStore();
+}
+
+async function createFirebaseStore() {
+  const [{ initializeApp }, A, F] = await Promise.all([
+    import(SDK + 'firebase-app.js'),
+    import(SDK + 'firebase-auth.js'),
+    import(SDK + 'firebase-firestore.js'),
+  ]);
+  const app = initializeApp(firebaseConfig);
+  const auth = A.getAuth(app);
+  const db = F.getFirestore(app);
+  const list = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+  return {
+    onUser: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, name: u.displayName || '' } : null)),
+    async signIn() {
+      const provider = new A.GoogleAuthProvider();
+      try {
+        await A.signInWithPopup(auth, provider);
+      } catch (e) {
+        if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
+          await A.signInWithRedirect(auth, provider);
+        } else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') {
+          throw e;
+        }
+      }
+    },
+    signOut: () => A.signOut(auth),
+
+    async getProfile(uid) {
+      const s = await F.getDoc(F.doc(db, 'profiles', uid));
+      return s.exists() ? s.data() : null;
+    },
+    saveProfile: (uid, data) => F.setDoc(F.doc(db, 'profiles', uid), data, { merge: true }),
+    onProfiles: (cb, onErr) => F.onSnapshot(F.collection(db, 'profiles'), s => {
+      const map = {};
+      s.forEach(d => { map[d.id] = d.data(); });
+      cb(map);
+    }, onErr),
+
+    onPubs: (cb, onErr) => F.onSnapshot(F.collection(db, 'pubs'), s => cb(list(s)), onErr),
+    addPub: data => F.addDoc(F.collection(db, 'pubs'), data).then(r => r.id),
+    updatePub: (id, data) => F.updateDoc(F.doc(db, 'pubs', id), data),
+    deletePub: id => F.deleteDoc(F.doc(db, 'pubs', id)),
+
+    onFood: (pubId, cb) => F.onSnapshot(F.collection(db, 'pubs', pubId, 'food'),
+      s => cb(list(s).sort((a, b) => b.createdAt - a.createdAt))),
+    addFood: (pubId, data) => F.addDoc(F.collection(db, 'pubs', pubId, 'food'), data),
+    deleteFood: (pubId, id) => F.deleteDoc(F.doc(db, 'pubs', pubId, 'food', id)),
+  };
+}
+
+function createDemoStore() {
+  const KEY = 'pivni-mapa-demo-v1';
+  let state;
+  try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
+  if (!state) state = seed();
+
+  const subs = new Set();
+  const save = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* bez úložiště jen v paměti */ }
+    subs.forEach(fn => fn());
+  };
+  const watch = fn => { subs.add(fn); fn(); return () => subs.delete(fn); };
+  const newId = () => Math.random().toString(36).slice(2, 10);
+  let user = null;
+  let userCb = () => {};
+
+  return {
+    onUser: cb => { userCb = cb; cb(user); },
+    async signIn() { user = { uid: 'ja', name: '' }; userCb(user); },
+    async signOut() { user = null; userCb(null); },
+
+    async getProfile(uid) { return state.profiles[uid] || null; },
+    async saveProfile(uid, data) { state.profiles[uid] = { ...state.profiles[uid], ...data }; save(); },
+    onProfiles: cb => watch(() => cb({ ...state.profiles })),
+
+    onPubs: cb => watch(() => cb(state.pubs.map(p => ({ ...p })))),
+    async addPub(data) { const p = { id: newId(), ...data }; state.pubs.push(p); save(); return p.id; },
+    async updatePub(id, data) { Object.assign(state.pubs.find(p => p.id === id), data); save(); },
+    async deletePub(id) { state.pubs = state.pubs.filter(p => p.id !== id); delete state.food[id]; save(); },
+
+    onFood: (pubId, cb) => watch(() => cb([...(state.food[pubId] || [])].sort((a, b) => b.createdAt - a.createdAt))),
+    async addFood(pubId, data) { (state.food[pubId] ||= []).push({ id: newId(), ...data }); save(); },
+    async deleteFood(pubId, id) { state.food[pubId] = (state.food[pubId] || []).filter(f => f.id !== id); save(); },
+  };
+}
+
+// Ukázková data: smyšlené hospody v centru Prahy.
+function seed() {
+  const day = 86400000, now = Date.now();
+  const tap = (beer, size, price, by, d) => ({ beer, size, price, by, at: now - d * day });
+  return {
+    profiles: {
+      pepa: { name: 'Pepa', color: '#C8423B' },
+      mara: { name: 'Mára', color: '#2F6DB5' },
+      honza: { name: 'Honza', color: '#3C8A55' },
+    },
+    pubs: [
+      { id: 'p1', name: 'U Zlatého kohoutku', lat: 50.0871, lng: 14.4205, type: 'Hospoda', tags: ['Zahrádka', 'Jídlo'],
+        taps: [tap('Pilsner Urquell 12°', 0.5, 59, 'pepa', 9), tap('Kozel 11°', 0.5, 49, 'pepa', 9)],
+        note: 'Nejlepší utopenci na Starým Městě.', addedBy: 'pepa', createdAt: now - 120 * day, verifiedAt: now - 9 * day, verifiedBy: 'mara' },
+      { id: 'p2', name: 'Pivnice Na Rožku', lat: 50.0792, lng: 14.4368, type: 'Pivnice', tags: ['Kuřácká', 'Šipky'],
+        taps: [tap('Bernard 11°', 0.5, 52, 'mara', 3), tap('Bernard 12° kvasnicový', 0.5, 58, 'mara', 3)],
+        note: '', addedBy: 'mara', createdAt: now - 60 * day, verifiedAt: now - 3 * day, verifiedBy: 'mara' },
+      { id: 'p3', name: 'Kraft & Klid', lat: 50.0838, lng: 14.4472, type: 'Craft bar', tags: ['Nekuřácká', 'Dlouho otevřeno'],
+        taps: [tap('Matuška Raptor IPA', 0.4, 89, 'honza', 20), tap('Zichovec APA', 0.4, 85, 'honza', 20), tap('Clock Pšeničné', 0.3, 65, 'honza', 20)],
+        note: 'Dražší, ale každý týden něco nového.', addedBy: 'honza', createdAt: now - 30 * day, verifiedAt: now - 20 * day, verifiedBy: 'honza' },
+      { id: 'p4', name: 'Hostinec Pod Mostem', lat: 50.0951, lng: 14.4288, type: 'Hospoda', tags: ['Kuřácká', 'Sport v TV'],
+        taps: [tap('Gambrinus 10°', 0.5, 42, 'pepa', 40), tap('Pilsner Urquell 12°', 0.5, 55, 'pepa', 40)],
+        note: 'Na hokej.', addedBy: 'pepa', createdAt: now - 200 * day, verifiedAt: now - 40 * day, verifiedBy: 'pepa' },
+      { id: 'p5', name: 'Restaurace Lípa', lat: 50.0751, lng: 14.4181, type: 'Restaurace', tags: ['Jídlo', 'Zahrádka', 'Nekuřácká'],
+        taps: [tap('Pilsner Urquell 12°', 0.5, 68, 'mara', 14), tap('Birell', 0.5, 49, 'mara', 14)],
+        note: '', addedBy: 'mara', createdAt: now - 90 * day, verifiedAt: now - 14 * day, verifiedBy: 'honza' },
+    ],
+    food: {
+      p1: [
+        { id: 'f1', dish: 'Utopenec', price: 65, note: 'Pořádně kyselý, jak má být.', verdict: 'up', by: 'pepa', createdAt: now - 9 * day },
+        { id: 'f2', dish: 'Tlačenka', price: 79, note: '', verdict: 'down', by: 'mara', createdAt: now - 30 * day },
+      ],
+      p5: [{ id: 'f3', dish: 'Svíčková', price: 245, note: 'Velká porce.', verdict: 'up', by: 'honza', createdAt: now - 14 * day }],
+    },
+  };
+}

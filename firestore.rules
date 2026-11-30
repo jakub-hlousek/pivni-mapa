@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// Pivní mapa – kdo smí co.
+// Číst a přidávat může každý přihlášený. Mazat jen svoje.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Chceš mapu jen pro partu? Nahraď member() verzí se seznamem e-mailů:
+    // function member() {
+    //   return request.auth != null
+    //     && request.auth.token.email in ['ja@gmail.com', 'pepa@gmail.com'];
+    // }
+    function member() {
+      return request.auth != null;
+    }
+
+    function okText(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    match /profiles/{uid} {
+      allow read: if member();
+      allow write: if member() && request.auth.uid == uid
+        && okText(request.resource.data.name, 24);
+    }
+
+    match /pubs/{pubId} {
+      allow read: if member();
+      allow create: if member()
+        && request.resource.data.addedBy == request.auth.uid
+        && okText(request.resource.data.name, 60)
+        && request.resource.data.lat is number
+        && request.resource.data.lng is number
+        && request.resource.data.taps is list
+        && request.resource.data.taps.size() <= 30;
+      // Ceny a nabídku může doplnit kdokoli z party, autora ani polohu ale nezmění.
+      allow update: if member()
+        && request.resource.data.addedBy == resource.data.addedBy
+        && request.resource.data.lat == resource.data.lat
+        && request.resource.data.lng == resource.data.lng
+        && okText(request.resource.data.name, 60)
+        && request.resource.data.taps.size() <= 30;
+      allow delete: if member() && resource.data.addedBy == request.auth.uid;
+
+      match /food/{foodId} {
+        allow read: if member();
+        allow create: if member()
+          && request.resource.data.by == request.auth.uid
+          && okText(request.resource.data.dish, 60);
+        allow delete: if member() && resource.data.by == request.auth.uid;
+      }
+    }
+  }
+}

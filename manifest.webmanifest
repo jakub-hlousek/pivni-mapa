@@ -1,0 +1,9 @@
+{
+  "name": "Pivní mapa",
+  "short_name": "Pivní mapa",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F4EFE6",
+  "theme_color": "#F4EFE6",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
