@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Pivní mapa",
   "short_name": "Pivní mapa",
-  "description": "Hospody, které prověřila naše parta. Kde to je, co čepují a za kolik.",
+  "description": "Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům. Kde to nalezneš, co čepují a HLAVNĚ za kolik.",
   "lang": "cs",
   "start_url": "./",
   "scope": "./",

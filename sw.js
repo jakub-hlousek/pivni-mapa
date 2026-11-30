@@ -1,5 +1,5 @@
 // Pivní mapa – service worker: rychlé načtení a provoz bez signálu.
-const VERSION = 'pm-24';
+const VERSION = 'pm-25';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const TILES = 'pm-tiles'; // mapové dlaždice přežívají aktualizace aplikace
