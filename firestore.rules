@@ -63,7 +63,7 @@ service cloud.firestore {
       // Svůj profil upravuje každý sám, správce smí do všech (reset přezdívky, smazání fotky).
       // Odznaky „zakladatel“ a „majitel“ nastavuje jen správce.
       allow create, update: if member() && (uid == request.auth.uid || admin())
-        && request.resource.data.keys().hasOnly(['name', 'color', 'createdAt', 'founder', 'bio', 'photo', 'nameChangedAt', 'role'])
+        && request.resource.data.keys().hasOnly(['name', 'color', 'createdAt', 'founder', 'bio', 'photo', 'nameChangedAt', 'role', 'lastSeen'])
         && okText(request.resource.data.name, 24)
         && request.resource.data.name.size() > 0
         && okOptText(request.resource.data, 'color', 9)
@@ -71,6 +71,7 @@ service cloud.firestore {
         && (!('photo' in request.resource.data) || okPhoto(request.resource.data.photo))
         && okTime(request.resource.data, 'createdAt')
         && okTime(request.resource.data, 'nameChangedAt')
+        && okTime(request.resource.data, 'lastSeen')
         && (admin() || request.resource.data.get('founder', null) == (resource == null ? null : resource.data.get('founder', null)))
         && (admin() || request.resource.data.get('role', null) == (resource == null ? null : resource.data.get('role', null)))
         && (resource == null || nameRuleOk(request.resource.data));
@@ -83,6 +84,31 @@ service cloud.firestore {
     }
     match /{path=**}/food/{foodId} {
       allow read: if member();
+    }
+
+    // Přátelé: dokument na dvojici, id = seřazená uid spojená „_“.
+    // Žádost posílá jen ten, kdo je přihlášený; přijmout ji smí jen adresát; zrušit kdokoli z dvojice.
+    // Kdo je s kým kamarád, vidí jen ti dva (a správce).
+    match /friends/{pairId} {
+      function pairOk(d) {
+        return d.users is list && d.users.size() == 2 && d.users[0] < d.users[1]
+          && pairId == d.users[0] + '_' + d.users[1];
+      }
+      allow read: if member() && (request.auth.uid in resource.data.users || admin());
+      allow create: if member() && pairOk(request.resource.data)
+        && request.resource.data.keys().hasOnly(['users', 'from', 'to', 'status', 'at'])
+        && request.resource.data.from == request.auth.uid
+        && request.auth.uid in request.resource.data.users
+        && request.resource.data.to in request.resource.data.users
+        && request.resource.data.to != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && okTime(request.resource.data, 'at');
+      allow update: if member() && resource.data.to == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'at'])
+        && request.resource.data.status == 'accepted'
+        && okTime(request.resource.data, 'at');
+      allow delete: if member() && (request.auth.uid in resource.data.users || admin());
     }
 
     function okPub(d) {

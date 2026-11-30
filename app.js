@@ -1,4 +1,4 @@
-import { createStore, isDemo } from './store.js?v=9';
+import { createStore, isDemo } from './store.js?v=10';
 
 /* =========================================================
    Nastavení
@@ -181,7 +181,7 @@ function watchRatings(pubId, slot, onChange) {
    ========================================================= */
 const state = {
   user: null, profile: null, profiles: {}, pubs: null, food: [],
-  pos: null, filters: { level: null, type: null, tags: new Set(), q: '' },
+  pos: null, filters: { level: null, type: null, tags: new Set(), q: '', friends: false }, friends: [],
   mapMode: 'names', openId: null, hoverId: null, unsubFood: null, editing: null,
   placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
@@ -379,6 +379,14 @@ function enterApp() {
   state.started = true;
   renderList();
   store.onProfiles(p => { state.profiles = p; render(); if (state.openId) renderDetail(); }, fail);
+  store.onFriends(state.user.uid, list => {
+    state.friends = list;
+    renderAvatar();
+    if (state.filters.friends) render();
+    if (state.page === 'profile') renderProfilePage(true);
+    if (state.page === 'activity') renderActivity();
+  });
+  touchLastSeen();
   store.onPubs(list => {
     const first = state.pubs === null;
     state.pubs = list;
@@ -694,6 +702,15 @@ function locate(userAsked) {
 /* =========================================================
    Seznam
    ========================================================= */
+// Přesnější čas pro aktivitu: „před 5 min“, „před 3 h“, jinak jako ago().
+function agoShort(ts) {
+  if (!ts) return '';
+  const m = Math.floor((Date.now() - ts) / 60000);
+  if (m < 2) return 'právě teď';
+  if (m < 60) return `před ${m} min`;
+  if (m < 24 * 60) return `před ${Math.floor(m / 60)} h`;
+  return ago(ts);
+}
 const pubById = id => state.pubs?.find(p => p.id === id);
 
 function visiblePubs() {
@@ -705,6 +722,7 @@ function visiblePubs() {
     .map(p => ({ ...p, _d: distance(ref, p) }))
     .filter(p => !level || priceLevel(p) === level)
     .filter(p => !type || p.type === type)
+    .filter(p => !state.filters.friends || p.addedBy === state.user?.uid || friendIds().has(p.addedBy))
     .filter(p => [...tags].every(t => (p.tags || []).includes(t)))
     .filter(p => !query
       || fuzzyMatch(query, p.name)
@@ -729,7 +747,7 @@ function renderList(list) {
   }
   list ||= visiblePubs();
   const n = list.length;
-  const filtered = state.filters.q || state.filters.level || state.filters.type || state.filters.tags.size;
+  const filtered = state.filters.q || state.filters.level || state.filters.type || state.filters.tags.size || state.filters.friends;
   $('#listTitle').textContent = filtered ? 'Výsledky' : state.pos ? 'Nejblíž k tobě' : 'Hospody na mapě';
   $('#count').textContent = state.pubs.length ? `${n} ${plural(n, 'hospoda', 'hospody', 'hospod')}` : '';
 
@@ -763,7 +781,8 @@ function renderChips() {
   const levels = LEVELS.map(l => `<button class="chip" data-level="${l.n}" aria-pressed="${f.level === l.n}"><span class="pdot" style="--p:${l.color}"></span>${l.label}</button>`).join('');
   const types = TYPES.map(t => `<button class="chip" data-type="${esc(t)}" aria-pressed="${f.type === t}">${esc(t)}</button>`).join('');
   const tags = FILTER_TAGS.map(t => `<button class="chip" data-tag="${esc(t)}" aria-pressed="${f.tags.has(t)}">${esc(t)}</button>`).join('');
-  $('#chips').innerHTML = levels + types + tags;
+  const friends = `<button class="chip" data-friends aria-pressed="${f.friends}">👥 Od přátel</button>`;
+  $('#chips').innerHTML = levels + friends + types + tags;
 }
 
 function renderAvatar() {
@@ -773,6 +792,9 @@ function renderAvatar() {
   const photo = safePhoto(p.photo);
   b.classList.toggle('has-photo', !!photo);
   b.innerHTML = photo ? `<img src="${esc(photo)}" alt="" referrerpolicy="no-referrer">` : esc(initial(p.name));
+  const n = incomingRequests().length;
+  b.parentElement.classList.toggle('has-badge', n > 0);
+  b.setAttribute('aria-label', n ? `Profil (${n} ${plural(n, 'nová žádost', 'nové žádosti', 'nových žádostí')} o přátelství)` : 'Profil');
 }
 
 function renderBeerSuggestions() {
@@ -1469,6 +1491,8 @@ function openProfileMenu() {
   $('#pmRank').innerHTML = `<span>${r.icon} ${esc(r.name)}</span><div class="progress"><i style="width:${Math.round(r.progress * 100)}%"></i></div>`;
   $('#pmAvatar').outerHTML = avatarHtml(state.user?.uid, 'avatar--lg', p).replace('<span class="avatar', '<span id="pmAvatar" class="avatar');
   $('#adminBtn').hidden = !isAdmin();
+  const inc = incomingRequests().length;
+  $('#profileBtn').innerHTML = inc ? `Můj profil <span class="count-badge">${inc}</span>` : 'Můj profil';
   menu.classList.remove('closing');
   menu.hidden = false;
   $('#meBtn').setAttribute('aria-expanded', 'true');
@@ -1608,6 +1632,7 @@ async function openProfilePage(uid) {
 }
 
 function renderProfilePage(keepForm) {
+  const adderOpen = !!$('#pageBody .adder[open]');
   const uid = state.pageUid;
   const own = uid === state.user?.uid;
   const p = own ? myProfile() : profileOf(uid);
@@ -1631,6 +1656,7 @@ function renderProfilePage(keepForm) {
         <span>${st.points} b. · ${rank.next ? `do „${esc(rank.next.name)}“ chybí ${rank.next.min - st.points} b.` : 'nejvyšší hodnost'}</span>
       </div>
       <p class="fine">${st.pubs === 0 ? 'Zatím nepřidal(a) žádnou hospodu. ' : ''}${p.createdAt ? 'Na mapě od ' + fmtDate(p.createdAt) : ''}</p>
+      ${!own && uid !== 'simon' && state.profiles[uid] ? `<div class="prof__friend">${friendButtons(uid)}</div>` : ''}
     </header>
 
     <div class="stats">
@@ -1640,6 +1666,8 @@ function renderProfilePage(keepForm) {
       <div class="stat"><b>${globalStats ? st.foods : '…'}</b><span>${plural(st.foods, 'jídlo', 'jídla', 'jídel')}</span></div>
     </div>
     <p class="fine prof__points">Body: hospoda ${POINTS.pub}, ověření ceny ${POINTS.verify}, hodnocení ${POINTS.rating}, jídlo ${POINTS.food}.</p>
+
+    ${own ? friendsSectionHtml() : ''}
 
     <section class="section">
       <div class="section__head"><span class="label">Odznaky</span><span class="muted">${ach.filter(a => a.test(st, p)).length}/${ach.length}</span></div>
@@ -1678,11 +1706,13 @@ function renderProfilePage(keepForm) {
       </form>
     </section>
     <div class="prof__foot">
+      <button class="btn btn--ghost" data-go="activity">Aktivita</button>
       ${isAdmin() ? '<button class="btn btn--ghost" data-go="admin">👑 Správa webu</button>' : ''}
       <button class="linkbtn" data-go="logout">Odhlásit se</button>
     </div>` : ''}
   </article>`;
 
+  if (adderOpen) $('#pageBody .adder')?.setAttribute('open', '');
   if (own) {
     const f = $('#profEdit');
     f.dataset.color = safeColor(draft?.color || p.color);
@@ -1729,6 +1759,151 @@ async function applyAvatar(photo) {
   renderAvatar();
   if (state.page === 'profile') renderProfilePage(true);
   toast(photo ? 'Profilovka nastavena.' : 'Profilovka odebrána.');
+}
+
+/* =========================================================
+   Přátelé
+   ========================================================= */
+const friendDoc = uid => state.friends.find(f => f.users.includes(uid) && f.users.includes(state.user?.uid) && uid !== state.user?.uid);
+function friendIds() {
+  const me = state.user?.uid;
+  return new Set(state.friends.filter(f => f.status === 'accepted').flatMap(f => f.users).filter(u => u !== me));
+}
+const incomingRequests = () => state.friends.filter(f => f.status === 'pending' && f.to === state.user?.uid);
+function friendRel(uid) {
+  const f = friendDoc(uid);
+  if (!f) return 'none';
+  if (f.status === 'accepted') return 'friends';
+  return f.from === state.user?.uid ? 'out' : 'in';
+}
+function friendButtons(uid) {
+  const rel = friendRel(uid);
+  const u = esc(uid);
+  if (rel === 'friends') return `<button class="btn btn--ghost btn--sm" data-friend="remove" data-uid="${u}">✓ Přátelé</button>`;
+  if (rel === 'out') return `<button class="btn btn--ghost btn--sm" data-friend="cancel" data-uid="${u}">Žádost odeslána · zrušit</button>`;
+  if (rel === 'in') return `<button class="btn btn--sm" data-friend="accept" data-uid="${u}">Přijmout</button><button class="btn btn--ghost btn--sm" data-friend="decline" data-uid="${u}">Odmítnout</button>`;
+  return `<button class="btn btn--sm" data-friend="add" data-uid="${u}">＋ Přidat do přátel</button>`;
+}
+async function friendAction(btn) {
+  const uid = btn.dataset.uid, act = btn.dataset.friend, me = state.user.uid;
+  const f = friendDoc(uid);
+  const name = nameOf(uid);
+  try {
+    if (act === 'add') {
+      // Když mi ten druhý už žádost poslal, rovnou ji přijmu.
+      if (f && f.status === 'pending' && f.to === me) await store.acceptFriend(f.id);
+      else if (!f) await store.requestFriend(me, uid);
+      haptic(10);
+      toast(f ? `${name} je teď tvůj přítel.` : `Žádost pro ${name} odeslána.`);
+    }
+    if (act === 'accept' && f) { await store.acceptFriend(f.id); haptic([10, 40, 10]); toast(`${name} je teď tvůj přítel. Na zdraví!`); }
+    if ((act === 'decline' || act === 'cancel') && f) await store.removeFriend(f.id);
+    if (act === 'remove' && f) {
+      if (!(await confirmDialog(`Odebrat ${name} z přátel?`, 'Odebrat'))) return;
+      await store.removeFriend(f.id);
+    }
+  } catch (err) { fail(err); }
+}
+function friendsSectionHtml() {
+  const me = state.user?.uid;
+  const inc = incomingRequests();
+  const ids = [...friendIds()];
+  const out = state.friends.filter(f => f.status === 'pending' && f.from === me);
+  const others = Object.keys(state.profiles).filter(u => u !== me && u !== 'simon' && friendRel(u) === 'none');
+  const row = (uid, extra) => `<div class="friend">
+      <button class="friend__who" data-profile="${esc(uid)}">${avatarHtml(uid, 'avatar--sm')}<span><b>${esc(nameOf(uid))}</b>${extra ? `<small class="muted">${extra}</small>` : ''}</span></button>
+      <div class="friend__acts">${friendButtons(uid)}</div>
+    </div>`;
+  return `<section class="section">
+    <div class="section__head"><span class="label">Přátelé</span><span class="muted">${ids.length}</span></div>
+    ${inc.length ? `<div class="friend-req"><span class="label">Žádosti o přátelství</span>${inc.map(f => row(f.from, agoShort(f.at))).join('')}</div>` : ''}
+    ${ids.length ? ids.map(u => row(u, rankFor(statsFor(u).points).name)).join('') : '<p class="fine">Zatím nikoho. Přidej si partu a uvidíš jejich hospody a co dělají.</p>'}
+    ${out.length ? out.map(f => row(f.to, 'čeká na potvrzení')).join('') : ''}
+    ${others.length ? `<details class="adder"><summary>Přidat přátele <span class="muted">(${others.length})</span></summary>${others.map(u => row(u, rankFor(statsFor(u).points).name)).join('')}</details>` : ''}
+  </section>`;
+}
+
+/* =========================================================
+   Aktivita
+   ========================================================= */
+const LASTSEEN_EVERY = 6 * 3600000;
+function touchLastSeen() {
+  const p = state.profile;
+  if (!state.user || !p) return;
+  if (p.lastSeen && Date.now() - p.lastSeen < LASTSEEN_EVERY) return;
+  const lastSeen = Date.now();
+  state.profile = { ...p, lastSeen };
+  store.saveProfile(state.user.uid, { lastSeen }).catch(() => {});
+}
+function lastSeenText(t) {
+  if (!t) return 'zatím neznámo';
+  return agoShort(t);
+}
+function activityItems() {
+  const items = [];
+  for (const p of state.pubs || []) {
+    if (p.createdAt) items.push({ at: p.createdAt, by: p.addedBy, pub: p, icon: '📍', verb: 'přidal(a) na mapu' });
+    if (p.verifiedAt && p.verifiedBy && p.verifiedAt - (p.createdAt || 0) > 60000)
+      items.push({ at: p.verifiedAt, by: p.verifiedBy, pub: p, icon: '✅', verb: 'ověřil(a) ceny v' });
+  }
+  if (globalStats) {
+    for (const r of globalStats.ratings) {
+      const p = pubById(r.pubId);
+      if (p && r.at && RATINGS.some(c => r[c.key])) items.push({ at: r.at, by: r.uid, pub: p, icon: '⭐', verb: 'ohodnotil(a)' });
+    }
+    for (const f of globalStats.food) {
+      const p = pubById(f.pubId);
+      if (p && f.createdAt) items.push({ at: f.createdAt, by: f.by, pub: p, icon: f.verdict === 'down' ? '👎' : '🍽️', verb: `zapsal(a) jídlo „${f.dish}“ v` });
+    }
+  }
+  return items.sort((a, b) => b.at - a.at);
+}
+function dayLabel(ts) {
+  const d = new Date(ts), t = new Date();
+  const start = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(t) - start(d)) / 86400000);
+  if (diff === 0) return 'Dnes';
+  if (diff === 1) return 'Včera';
+  if (diff < 7) return d.toLocaleDateString('cs-CZ', { weekday: 'long' }).replace(/^./, c => c.toUpperCase());
+  return d.toLocaleDateString('cs-CZ', { day: 'numeric', month: 'long', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' });
+}
+async function openActivity(tab) {
+  closeProfileMenu();
+  state.page = 'activity';
+  state.actTab = tab || state.actTab || (friendIds().size ? 'friends' : 'all');
+  renderActivity();
+  openModal('page');
+  $('#pageBody').scrollTop = 0;
+  await loadGlobalStats();
+  if (state.page === 'activity') renderActivity();
+}
+function renderActivity() {
+  const tab = state.actTab;
+  const me = state.user?.uid;
+  const fr = friendIds();
+  let items = activityItems();
+  if (tab === 'friends') items = items.filter(i => i.by === me || fr.has(i.by));
+  if (tab === 'mine') items = items.filter(i => i.by === me);
+  items = items.slice(0, 80);
+  let lastDay = '', html = '';
+  items.forEach((i, n) => {
+    const day = dayLabel(i.at);
+    if (day !== lastDay) { html += `<div class="feed__day">${esc(day)}</div>`; lastDay = day; }
+    html += `<button class="feed__item" data-open-pub="${esc(i.pub.id)}" style="animation-delay:${Math.min(n, 12) * 25}ms">
+      <span class="feed__av" data-profile="${esc(i.by)}">${avatarHtml(i.by, 'avatar--sm')}<span class="feed__icon">${i.icon}</span></span>
+      <span class="feed__text"><span><b>${esc(nameOf(i.by))}</b> ${esc(i.verb)} <b>${esc(i.pub.name)}</b></span><small class="muted">${agoShort(i.at)}</small></span>
+    </button>`;
+  });
+  const tabs = [['friends', '👥 Přátelé'], ['all', 'Všichni'], ['mine', 'Moje']];
+  $('#pageBody').innerHTML = `<div class="activity">
+    <h2 class="h-title">Aktivita</h2>
+    <p class="muted" style="margin:4px 0 14px">Co se v partě děje: nové hospody, ověřené ceny, hodnocení a jídla.</p>
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button class="chip chip--flat" role="tab" aria-selected="${tab === k}" data-acttab="${k}">${l}</button>`).join('')}</div>
+    ${!globalStats ? '<p class="fine">Načítám hodnocení a jídla…</p>' : ''}
+    <div class="feed">${html || (tab === 'friends' && !fr.size
+      ? '<p class="fine">Zatím nemáš přátele. Přidej si je ve svém profilu a tady uvidíš, co dělají.</p>'
+      : '<p class="fine">Zatím tu nic není.</p>')}</div>
+  </div>`;
 }
 
 /* =========================================================
@@ -1837,9 +2012,10 @@ function renderAdmin() {
     body = `<div class="stats">
         <div class="stat"><b>${pubs.length}</b><span>hospod</span></div>
         <div class="stat"><b>${people.length}</b><span>lidí</span></div>
-        <div class="stat"><b>${globalStats ? globalStats.ratings.length : '…'}</b><span>hodnotitelů</span></div>
-        <div class="stat"><b>${globalStats ? globalStats.food.length : '…'}</b><span>jídel</span></div>
+        <div class="stat"><b>${people.filter(x => x.lastSeen && Date.now() - x.lastSeen < 7 * 86400000).length}</b><span>aktivních za týden</span></div>
+        <div class="stat"><b>${globalStats ? globalStats.ratings.length : '…'}</b><span>hodnocení</span></div>
       </div>
+      <button class="btn btn--ghost wide" style="margin-top:12px" data-go="activity">Celá aktivita party</button>
       <section class="section"><div class="section__head"><span class="label">Nově přidané</span></div>
         <div class="minilist">${recent.map(p => `<button class="minilist__item" data-open-pub="${esc(p.id)}"><span>${esc(p.name)}</span><span class="muted">${esc(nameOf(p.addedBy))} · ${ago(p.createdAt)}</span></button>`).join('')}</div></section>
       <section class="section"><div class="section__head"><span class="label">Naposledy ověřené</span></div>
@@ -1848,7 +2024,7 @@ function renderAdmin() {
         <div class="minilist">${people.slice(0, 8).map((x, i) => `<button class="minilist__item" data-profile="${esc(x.uid)}"><span>${i + 1}. ${esc(x.name || '?')}</span><span class="muted">${rankFor(x.st.points).icon} ${x.st.points} b.</span></button>`).join('')}</div></section>`;
   } else if (tab === 'people') {
     body = `<div class="minilist">${people.map(x => `<div class="admin-row">
-        <div class="admin-row__main" data-profile="${esc(x.uid)}">${avatarHtml(x.uid)}<div><b>${esc(x.name || '?')}</b><span class="muted">${rankFor(x.st.points).name} · ${x.st.pubs} ${plural(x.st.pubs, 'hospoda', 'hospody', 'hospod')}${x.createdAt ? ' · od ' + fmtDate(x.createdAt) : ''}</span>${x.bio ? `<span class="muted">„${esc(x.bio)}“</span>` : ''}</div></div>
+        <div class="admin-row__main" data-profile="${esc(x.uid)}">${avatarHtml(x.uid)}<div><b>${esc(x.name || '?')}</b><span class="muted">${rankFor(x.st.points).name} · ${x.st.pubs} ${plural(x.st.pubs, 'hospoda', 'hospody', 'hospod')}${x.createdAt ? ' · od ' + fmtDate(x.createdAt) : ''}</span>${x.uid !== 'simon' ? `<span class="muted">Naposledy aktivní: ${lastSeenText(x.lastSeen)}</span>` : ''}${x.bio ? `<span class="muted">„${esc(x.bio)}“</span>` : ''}</div></div>
         <div class="admin-row__acts">
           ${x.nameChangedAt ? `<button class="btn btn--ghost" data-admin="unlock" data-uid="${esc(x.uid)}">Povolit změnu přezdívky</button>` : ''}
           ${safePhoto(x.photo) ? `<button class="btn btn--ghost" data-admin="nophoto" data-uid="${esc(x.uid)}">Odebrat fotku</button>` : ''}
@@ -1937,16 +2113,21 @@ function bindPages() {
   const page = $('#page');
   page.addEventListener('click', e => {
     const t = e.target;
-    const pub = t.closest('[data-open-pub]');
-    if (pub) { closeModal('page'); openDetail(pub.dataset.openPub); return; }
     const prof = t.closest('[data-profile]');
     if (prof) { openProfilePage(prof.dataset.profile); return; }
+    const pub = t.closest('[data-open-pub]');
+    if (pub) { closeModal('page'); openDetail(pub.dataset.openPub); return; }
+    const fb = t.closest('[data-friend]');
+    if (fb) { friendAction(fb); return; }
+    const at = t.closest('[data-acttab]');
+    if (at) { state.actTab = at.dataset.acttab; renderActivity(); return; }
     const tab = t.closest('[data-tab]');
     if (tab) { state.adminTab = tab.dataset.tab; renderAdmin(); $('#pageBody').scrollTop = 0; return; }
     const adm = t.closest('[data-admin]');
     if (adm) { adminAction(adm); return; }
     const go = t.closest('[data-go]');
     if (go?.dataset.go === 'admin') { openAdmin(); return; }
+    if (go?.dataset.go === 'activity') { openActivity(); return; }
     if (go?.dataset.go === 'logout') { closeModal('page'); store.signOut().catch(fail); return; }
     const ph = t.closest('[data-photo]');
     if (ph) { applyAvatar(ph.dataset.photo === 'google' ? safePhoto(state.user?.photo) : '').catch(fail); return; }
@@ -1981,6 +2162,7 @@ function bindUi() {
   $('#meBtn').onclick = e => { e.stopPropagation(); $('#profileMenu').hidden ? openProfileMenu() : closeProfileMenu(); };
   $('#profileBtn').onclick = () => openProfilePage(state.user.uid);
   $('#adminBtn').onclick = () => openAdmin();
+  $('#activityBtn').onclick = () => openActivity();
   bindPages();
   document.addEventListener('pointerdown', e => {
     if (!$('#profileMenu').hidden && !e.target.closest('#profileMenu, #meBtn')) closeProfileMenu();
@@ -2010,6 +2192,10 @@ function bindUi() {
     if (b.dataset.level) { const n = Number(b.dataset.level); f.level = f.level === n ? null : n; }
     if (b.dataset.type) f.type = f.type === b.dataset.type ? null : b.dataset.type;
     if (b.dataset.tag) f.tags.has(b.dataset.tag) ? f.tags.delete(b.dataset.tag) : f.tags.add(b.dataset.tag);
+    if ('friends' in b.dataset) {
+      f.friends = !f.friends;
+      if (f.friends && !friendIds().size) toast('Zatím nemáš žádné přátele. Přidáš je v profilu.');
+    }
     renderChips();
     renderList.done = false;
     if (state.openId) closeDetail();

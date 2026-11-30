@@ -100,6 +100,17 @@ async function createFirebaseStore() {
       bg(F.deleteDoc(F.doc(db, 'pubs', pubId, 'photosFull', id))),
     ]),
 
+    // Přátelé: jeden dokument na dvojici (id = seřazená uid spojená „_“), žádost → přijetí.
+    onFriends: (uid, cb) => F.onSnapshot(
+      F.query(F.collection(db, 'friends'), F.where('users', 'array-contains', uid)),
+      s => cb(list(s)), logErr),
+    requestFriend: (from, to) => {
+      const users = [from, to].sort();
+      return bg(F.setDoc(F.doc(db, 'friends', users.join('_')), { users, from, to, status: 'pending', at: Date.now() }));
+    },
+    acceptFriend: id => bg(F.updateDoc(F.doc(db, 'friends', id), { status: 'accepted', at: Date.now() })),
+    removeFriend: id => bg(F.deleteDoc(F.doc(db, 'friends', id))),
+
     // Statistiky přes všechny hospody (pro profily a správu webu).
     async getAllRatings() {
       const s = await F.getDocs(F.collectionGroup(db, 'ratings'));
@@ -113,7 +124,7 @@ async function createFirebaseStore() {
 }
 
 function createDemoStore() {
-  const KEY = 'pivni-mapa-demo-v3';
+  const KEY = 'pivni-mapa-demo-v4';
   let state;
   try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
   if (!state) state = seed();
@@ -148,6 +159,16 @@ function createDemoStore() {
 
     onRatings: (pubId, cb) => watch(() => cb(Object.entries((state.ratings ||= {})[pubId] || {}).map(([id, r]) => ({ id, ...r })))),
     async setRating(pubId, uid, data) { ((state.ratings ||= {})[pubId] ||= {})[uid] = { ...(state.ratings[pubId][uid] || {}), ...data }; save(); },
+    onFriends: (uid, cb) => watch(() => cb((state.friends ||= []).filter(f => f.users.includes(uid)).map(f => ({ ...f })))),
+    async requestFriend(from, to) {
+      const users = [from, to].sort();
+      (state.friends ||= []).push({ id: users.join('_'), users, from, to, status: 'pending', at: Date.now() });
+      save();
+      // Ukázka: kamarádi žádost po chvíli sami přijmou.
+      setTimeout(() => { const f = state.friends.find(x => x.id === users.join('_')); if (f && to !== 'ja') { f.status = 'accepted'; f.at = Date.now(); save(); } }, 1500);
+    },
+    async acceptFriend(id) { const f = state.friends?.find(x => x.id === id); if (f) { f.status = 'accepted'; f.at = Date.now(); save(); } },
+    async removeFriend(id) { state.friends = (state.friends || []).filter(x => x.id !== id); save(); },
     onPhotos: (pubId, cb) => watch(() => cb(((state.photos ||= {})[pubId] || []).map(({ full, ...x }) => x))),
     async addPhoto(pubId, data) { const id = newId(); ((state.photos ||= {})[pubId] ||= []).push({ id, ...data }); save(); return id; },
     async getPhotoFull(pubId, id) { return state.photos?.[pubId]?.find(x => x.id === id)?.full || null; },
@@ -169,10 +190,13 @@ function seed() {
   return {
     profiles: {
       simon: { name: 'Šimon', color: '#A0522D', founder: true, bio: 'Položil základy téhle mapy. Ví, kde točí nejlíp.' },
-      pepa: { name: 'Pepa', color: '#C8423B', bio: 'Hokej, utopenci a dvanáctka.' },
-      mara: { name: 'Mára', color: '#2F6DB5' },
-      honza: { name: 'Honza', color: '#3C8A55' },
+      pepa: { name: 'Pepa', color: '#C8423B', bio: 'Hokej, utopenci a dvanáctka.', lastSeen: now - 3 * 3600000 },
+      mara: { name: 'Mára', color: '#2F6DB5', lastSeen: now - 26 * 3600000 },
+      honza: { name: 'Honza', color: '#3C8A55', lastSeen: now - 9 * day },
     },
+    friends: [
+      { id: 'ja_mara', users: ['ja', 'mara'], from: 'mara', to: 'ja', status: 'pending', at: now - 2 * 3600000 },
+    ],
     pubs: [
       { id: 'p1', name: 'U Zlatého kohoutku', lat: 50.6611926, lng: 14.0335246, type: 'Hospoda', tags: ['Zahrádka', 'Jídlo'],
         taps: [tap('Pilsner Urquell 12°', 0.5, 59, 'pepa', 9), tap('Kozel 11°', 0.5, 49, 'pepa', 9)],
