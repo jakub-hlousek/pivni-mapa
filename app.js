@@ -535,45 +535,59 @@ function setHover(id) {
   inspectEnter(id);
 }
 
-/* ---------- Pravý panel: po najetí na hospodu (počítač) ---------- */
+/* ---------- Pravý panel (počítač) ----------
+   Vlevo zůstává seznam. Vpravo: po kliknutí celý detail hospody,
+   po najetí na jinou hospodu její náhled; po odjetí myší se vrátí detail. */
 let inspectShowT, inspectHideT;
+function panelOpen() {
+  $('#inspector').classList.add('open');
+  document.body.classList.add('inspecting');
+}
+function panelClose(instant) {
+  const el = $('#inspector');
+  if (instant) el.classList.add('instant');
+  el.classList.remove('open');
+  document.body.classList.remove('inspecting');
+  if (instant) setTimeout(() => el.classList.remove('instant'), 50);
+}
 function inspectEnter(id) {
-  if (!canHover() || !isDesktop() || state.openId === id || document.body.classList.contains('placing')) return;
+  if (!canHover() || !isDesktop() || document.body.classList.contains('placing')) return;
   clearTimeout(inspectHideT);
   clearTimeout(inspectShowT);
   if (state.inspectId === id) return;
-  inspectShowT = setTimeout(() => openInspector(id), state.inspectId ? 90 : 180);
+  if (id === state.openId) {
+    // Najetí zpět na otevřenou hospodu: hned ukázat její detail.
+    if (state.inspectId) endPreview();
+    return;
+  }
+  inspectShowT = setTimeout(() => openInspector(id), state.inspectId || state.openId ? 90 : 180);
 }
 function inspectLeave() {
   clearTimeout(inspectShowT);
   clearTimeout(inspectHideT);
-  if (state.inspectId) inspectHideT = setTimeout(() => closeInspector(), 650);
+  if (state.inspectId) inspectHideT = setTimeout(endPreview, 650);
+}
+function endPreview() {
+  clearTimeout(inspectShowT);
+  clearTimeout(inspectHideT);
+  state.inspectId = null;
+  watchRatings(null, 'inspect');
+  if (state.openId && isDesktop()) renderDetail();
+  else panelClose();
 }
 function openInspector(id) {
   const p = pubById(id);
   if (!p) return;
-  const panel = $('#inspector');
-  const switching = !!state.inspectId;
   state.inspectId = id;
   watchRatings(id, 'inspect', () => { if (state.inspectId === id) renderInspector(); });
-  renderInspector(switching);
-  panel.classList.add('open');
-  document.body.classList.add('inspecting');
+  renderInspector();
+  $('#inspectorBody').scrollTop = 0;
+  panelOpen();
 }
-function closeInspector(now) {
-  clearTimeout(inspectShowT);
-  clearTimeout(inspectHideT);
-  if (!state.inspectId) return;
-  state.inspectId = null;
-  watchRatings(null, 'inspect');
-  $('#inspector').classList.remove('open');
-  document.body.classList.remove('inspecting');
-  if (now) $('#inspector').classList.add('instant');
-  setTimeout(() => $('#inspector').classList.remove('instant'), 50);
-}
+function closeInspector() { endPreview(); }
 function renderInspector(swap) {
   const p = pubById(state.inspectId);
-  if (!p) { closeInspector(); return; }
+  if (!p) { endPreview(); return; }
   const d = distance(refPoint(), p);
   const r = state.ratings?.[p.id];
   const body = $('#inspectorBody');
@@ -603,7 +617,7 @@ function peekHtml(p) {
 }
 
 function mapPadding() {
-  if (isDesktop()) return { left: 410 + 56, top: 80, right: 90, bottom: 110 };
+  if (isDesktop()) return { left: 410 + 56, top: 80, right: state.openId || state.inspectId ? 420 : 90, bottom: 110 };
   const vis = parseFloat(document.body.style.getPropertyValue('--sheet-vis')) || innerHeight * 0.5;
   return { top: 140, bottom: Math.min(vis, innerHeight * 0.6) + 10, left: 20, right: 20 };
 }
@@ -881,7 +895,16 @@ function initSheet() {
   // Klepnutí na úchyt přepíná polovinu a celou výšku.
   $('#grip').addEventListener('click', () => { if (!isDesktop()) setSnap($('#sheet').dataset.snap === 'full' ? 'half' : 'full'); });
 
-  const relayout = () => { readSafeArea(); measureSheet(); setSnap($('#sheet').dataset.snap || 'half'); map?.resize(); };
+  let wasDesktop = isDesktop();
+  const relayout = () => {
+    readSafeArea(); measureSheet(); setSnap($('#sheet').dataset.snap || 'half'); map?.resize();
+    // Přechod mezi mobilním a počítačovým rozložením s otevřenou hospodou.
+    if (wasDesktop !== isDesktop() && state.openId) {
+      if (isDesktop()) { $('#detail').innerHTML = ''; setView('list'); renderDetail(); panelOpen(); highlightCard(state.openId); }
+      else { panelClose(true); $('#inspectorBody').innerHTML = ''; renderDetail(); setView('detail'); }
+    }
+    wasDesktop = isDesktop();
+  };
   addEventListener('resize', debounce(relayout, 100));
   addEventListener('orientationchange', () => setTimeout(relayout, 250));
   measureSheet();
@@ -912,6 +935,13 @@ function morph(fromEl, update, toEl) {
   });
 }
 
+// Kam se kreslí detail: na počítači do pravého panelu, na mobilu do vytahovacího panelu.
+const detailEl = () => (isDesktop() ? $('#inspectorBody') : $('#detail'));
+function highlightCard(id, scroll) {
+  $$('.card').forEach(c => c.classList.toggle('is-active', c.dataset.id === id));
+  if (scroll && id) $(`.card[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
 function setView(view) {
   $('#views').dataset.view = view;
   $$('.card').forEach(c => c.classList.toggle('is-active', view === 'detail' && c.dataset.id === state.openId));
@@ -930,13 +960,25 @@ function openDetail(id, { push = true } = {}) {
     state.unsubFood = store.onFood(id, f => { state.food = f; renderDetail(); });
     watchRatings(id, 'detail', () => { if (state.openId === id) renderDetail(); });
   }
-  if (state.inspectId === id) closeInspector(true);
-  const fromCard = $('#views').dataset.view === 'list' ? $(`.card[data-id="${CSS.escape(id)}"] .card__name`) : null;
-  morph(fromCard, () => {
+  if (isDesktop()) {
+    // Seznam zůstává vlevo, detail se otevře vpravo.
+    clearTimeout(inspectShowT);
+    clearTimeout(inspectHideT);
+    state.inspectId = null;
+    watchRatings(null, 'inspect');
+    $('#detail').innerHTML = '';
     renderDetail();
-    if (!same) $('.view--detail').scrollTop = 0;
-    setView('detail');
-  }, () => $('#detail .d-title'));
+    if (!same) $('#inspectorBody').scrollTop = 0;
+    panelOpen();
+    highlightCard(id, true);
+  } else {
+    const fromCard = $('#views').dataset.view === 'list' ? $(`.card[data-id="${CSS.escape(id)}"] .card__name`) : null;
+    morph(fromCard, () => {
+      renderDetail();
+      if (!same) $('.view--detail').scrollTop = 0;
+      setView('detail');
+    }, () => $('#detail .d-title'));
+  }
   haptic();
   if (!isDesktop() && $('#sheet').dataset.snap === 'peek') setSnap('half');
   if (state.mapReady) map.setFeatureState({ source: 'pubs', id }, { active: true });
@@ -956,7 +998,12 @@ function closeDetail({ fromHistory = false } = {}) {
   watchRatings(null, 'detail');
   const id = state.openId;
   state.openId = null;
-  morph($('#detail .d-title'), () => setView('list'), () => $(`.card[data-id="${CSS.escape(id)}"] .card__name`));
+  if (isDesktop()) {
+    highlightCard(null);
+    if (!state.inspectId) panelClose();
+  } else {
+    morph($('#detail .d-title'), () => setView('list'), () => $(`.card[data-id="${CSS.escape(id)}"] .card__name`));
+  }
   if (!fromHistory) history.replaceState(null, '', location.pathname + location.search);
 }
 
@@ -968,6 +1015,9 @@ function renderDetail() {
     history.replaceState(null, '', location.pathname + location.search);
     return;
   }
+  // Na počítači právě ukazujeme náhled jiné hospody; detail se překreslí, až náhled skončí.
+  if (isDesktop() && state.inspectId && state.inspectId !== p.id) return;
+  const host = detailEl();
   const d = distance(refPoint(), p);
   const author = profileOf(p.addedBy);
   const verifier = p.verifiedBy || p.addedBy;
@@ -977,13 +1027,14 @@ function renderDetail() {
   const verifiedToday = p.verifiedAt && Date.now() - p.verifiedAt < 86400000 && p.verifiedBy === state.user?.uid;
 
   // Zachovat rozepsané jídlo při živém překreslení.
-  const old = $('#foodForm');
+  const old = host.querySelector('#foodForm');
   const draft = old ? Object.fromEntries(new FormData(old)) : null;
   const draftVerdict = old?.querySelector('[aria-pressed="true"]')?.dataset.verdict;
-  const wasOpen = $('#detail details.adder')?.open;
-  const samePub = $('#detail article')?.dataset.id === p.id;
+  const wasOpen = host.querySelector('details.adder')?.open;
+  const samePub = host.querySelector('article.d')?.dataset.id === p.id;
+  host.dataset.id = p.id;
 
-  $('#detail').innerHTML = `<article class="d" data-id="${esc(p.id)}"${samePub ? ' style="animation:none"' : ''}>
+  host.innerHTML = `<article class="d" data-id="${esc(p.id)}"${samePub ? ' style="animation:none"' : ''}>
     <div class="d-kicker">${kicker.join('<span class="sep">·</span>')}</div>
     <h1 class="d-title">${esc(p.name)}</h1>
     ${p.tags?.length ? `<div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
@@ -1037,7 +1088,7 @@ function renderDetail() {
   </article>`;
 
   if (draft) {
-    const f = $('#foodForm');
+    const f = host.querySelector('#foodForm');
     for (const [k, v] of Object.entries(draft)) f.elements.namedItem(k).value = v;
     if (draftVerdict) f.querySelectorAll('[data-verdict]').forEach(b => b.setAttribute('aria-pressed', b.dataset.verdict === draftVerdict));
   }
@@ -1115,7 +1166,9 @@ function bestMatch(name, results) {
    ========================================================= */
 function startPlacing(mode, pub) {
   state.placing = { mode, id: pub?.id || null };
-  closeInspector(true);
+  clearTimeout(inspectShowT);
+  if (state.inspectId) endPreview();
+  panelClose(true);
   closeProfileMenu();
   setHover(null);
   $('#placeText').textContent = mode === 'move'
@@ -1128,6 +1181,7 @@ function startPlacing(mode, pub) {
 }
 function stopPlacing() {
   document.body.classList.remove('placing');
+  if (state.openId && isDesktop()) panelOpen();
   state.placing = null;
 }
 async function confirmPlacing() {
@@ -1520,15 +1574,7 @@ function bindUi() {
   const insp = $('#inspector');
   insp.addEventListener('pointerenter', () => clearTimeout(inspectHideT));
   insp.addEventListener('pointerleave', () => inspectLeave());
-  insp.addEventListener('click', e => {
-    const rb = e.target.closest('[data-rate]');
-    if (rb) { rate(rb); return; }
-    const a = e.target.closest('[data-act]');
-    const p = pubById(state.inspectId);
-    if (!a || !p) return;
-    if (a.dataset.act === 'open') { closeInspector(true); openDetail(p.id); }
-    if (a.dataset.act === 'edit') openEditor(p);
-  });
+  $('#inspClose').onclick = () => { if (state.inspectId) endPreview(); else closeDetail(); };
 
   $('#backBtn').onclick = () => closeDetail();
   addEventListener('popstate', e => {
@@ -1550,17 +1596,21 @@ function bindUi() {
   $('#placeOk').onclick = () => { haptic(10); confirmPlacing(); };
   $('#editForm').onsubmit = saveEditor;
 
-  $('#detail').addEventListener('click', async e => {
+  const onDetailClick = async e => {
     const rb = e.target.closest('[data-rate]');
     if (rb) { rate(rb); return; }
     const v = e.target.closest('[data-verdict]');
     if (v) { v.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === v)); return; }
     const a = e.target.closest('[data-act]');
     if (!a) return;
-    const p = pubById(state.openId);
+    const inPreview = !!e.target.closest('.insp');
+    const p = pubById(inPreview ? state.inspectId : state.openId);
     if (!p) return;
     try {
       switch (a.dataset.act) {
+        case 'open':
+          openDetail(p.id);
+          break;
         case 'verify':
           haptic([10, 40, 10]);
           a.classList.add('done', 'pop');
@@ -1593,9 +1643,11 @@ function bindUi() {
     } catch (err) {
       fail(err);
     }
-  });
+  };
+  $('#detail').addEventListener('click', onDetailClick);
+  $('#inspectorBody').addEventListener('click', onDetailClick);
 
-  $('#detail').addEventListener('submit', async e => {
+  const onFoodSubmit = async e => {
     if (e.target.id !== 'foodForm') return;
     e.preventDefault();
     const f = e.target;
@@ -1616,7 +1668,9 @@ function bindUi() {
     } catch (err) {
       fail(err);
     }
-  });
+  };
+  $('#detail').addEventListener('submit', onFoodSubmit);
+  $('#inspectorBody').addEventListener('submit', onFoodSubmit);
 
   document.addEventListener('click', e => {
     const c = e.target.closest('[data-close]');

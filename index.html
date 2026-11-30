@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..700&family=Geist:wght@400..600&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="icon.svg" alt="" width="84" height="84"><span>Pivní mapa</span></div>
@@ -101,8 +101,13 @@
 
 
   <!-- Pravý panel: náhled a hodnocení po najetí na hospodu (počítač) -->
-  <aside class="inspector" id="inspector" aria-label="Náhled hospody">
-    <div id="inspectorBody"></div>
+  <aside class="inspector" id="inspector" aria-label="Detail hospody">
+    <div class="insp-bar">
+      <button class="iconbtn" id="inspClose" aria-label="Zavřít">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="inspector__body" id="inspectorBody"></div>
   </aside>
 
   <div class="placebar" role="dialog" aria-label="Umístění hospody">
@@ -177,6 +182,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
-  <script type="module" src="app.js?v=14"></script>
+  <script type="module" src="app.js?v=15"></script>
 </body>
 </html>
