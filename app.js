@@ -1,5 +1,5 @@
 /*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
-import { createStore, isDemo } from './store.js?v=19';
+import { createStore, isDemo } from './store.js?v=20';
 
 /* =========================================================
    Nastavení
@@ -3884,7 +3884,8 @@ function renderChats() {
     ${ids.length ? `<div class="chatlist">${ids.map((u, i) => {
       const c = chatOf(u);
       const un = unread.has(c?.id);
-      const prev = c?.lastText ? (c.lastBy === me ? 'Ty: ' : '') + c.lastText : 'Zatím žádná zpráva. Napiš první!';
+      const ticks = c?.lastBy === me ? ((c.seen?.[u] || 0) >= c.lastAt ? '✓✓ ' : '✓ ') : '';
+      const prev = c?.lastText ? ticks + (c.lastBy === me ? 'Ty: ' : '') + c.lastText : 'Zatím žádná zpráva. Napiš první!';
       return `<button class="chatlist__item${un ? ' unread' : ''}" data-chat="${esc(u)}" style="animation-delay:${i * 30}ms">
         <span class="av-wrap">${avatarHtml(u)}${isOnline(u) ? '<i class="online-dot" title="Online"></i>' : ''}</span>
         <span class="chatlist__txt"><b>${esc(nameOf(u))}</b><span>${esc(prev)}</span></span>
@@ -3961,7 +3962,17 @@ function renderMessages() {
   }
   const c = chatOf(state.chatWith);
   const last = list.at(-1);
-  if (last.by === me && (c?.seen?.[state.chatWith] || 0) >= last.at) html += '<div class="msg__seen">Viděno</div>';
+  // Stav poslední mé zprávy, jako v Messengeru: Odesílám… → Doručeno ✓ → Přečteno ✓✓ (s časem).
+  if (last.by === me) {
+    const seenAt = c?.seen?.[state.chatWith] || 0;
+    const hhmm = t => new Date(t).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
+    const when = t => (dayLabel(t) === dayLabel(Date.now()) ? hhmm(t) : `${dayLabel(t)} ${hhmm(t)}`);
+    html += seenAt >= last.at
+      ? `<div class="msg__seen msg__seen--read" title="${esc(new Date(seenAt).toLocaleString('cs-CZ'))}"><span aria-hidden="true">✓✓</span> Přečteno ${esc(when(seenAt))}</div>`
+      : last.pending
+        ? '<div class="msg__seen msg__seen--pending"><span class="msg__clock" aria-hidden="true"></span>Odesílám…</div>'
+        : '<div class="msg__seen"><span aria-hidden="true">✓</span> Doručeno</div>';
+  }
   box.innerHTML = html;
   if (near) box.scrollTop = box.scrollHeight;
   box.dataset.ready = '1';

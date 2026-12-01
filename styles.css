@@ -1522,3 +1522,8 @@ html[data-fresh] body[data-screen="login"] #login { animation: none; }
   box-shadow: 0 8px 20px -8px rgba(0,0,0,.5); animation: fx67tag 1.3s ease forwards; }
 @keyframes fx67tag { 0% { opacity: 0; transform: translateX(-50%) translateY(8px) scale(.7); } 20%, 75% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } 100% { opacity: 0; transform: translateX(-50%) translateY(-10px); } }
 @media (prefers-reduced-motion: reduce) { .s67, .s67--go { animation: none; color: #E2574C; background: none; } }
+.msg__seen { display: inline-flex; align-items: center; gap: 4px; }
+.msg__seen--read { color: var(--cheap); font-weight: 600; }
+.msg__seen--pending { font-style: italic; }
+.msg__clock { width: 9px; height: 9px; border: 1.5px solid currentColor; border-radius: 50%; position: relative; }
+.msg__clock::after { content: ''; position: absolute; left: 3px; top: 1px; width: 1.5px; height: 3.5px; background: currentColor; }

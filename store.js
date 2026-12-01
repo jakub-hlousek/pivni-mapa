@@ -165,9 +165,11 @@ async function createFirebaseStore() {
     onChats: (uid, cb) => F.onSnapshot(
       F.query(F.collection(db, 'chats'), F.where('users', 'array-contains', uid)),
       s => cb(list(s)), logErr),
+    // includeMetadataChanges: appka pozná, kdy zpráva odešla z telefonu na server (Odesílám… → Doručeno).
     onMessages: (pairId, cb) => F.onSnapshot(
       F.query(F.collection(db, 'chats', pairId, 'messages'), F.orderBy('at', 'desc'), F.limit(150)),
-      s => cb(list(s).reverse()), logErr),
+      { includeMetadataChanges: true },
+      s => cb(s.docs.map(d => ({ id: d.id, ...d.data(), pending: d.metadata.hasPendingWrites })).reverse()), logErr),
     async sendMessage(pairId, users, msg) {
       const at = Date.now();
       await bg(F.setDoc(F.doc(F.collection(db, 'chats', pairId, 'messages')), { ...msg, at }));
