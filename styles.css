@@ -1499,3 +1499,26 @@ html[data-fresh] body[data-screen="login"] #login { animation: none; }
 .curator-none { margin: 10px 2px 0; font-size: 13px; color: var(--ink-2); }
 .board__head { gap: 10px; flex-wrap: wrap; }
 .input--auto { resize: none; min-height: 48px; max-height: 120px; field-sizing: content; line-height: 1.35; }
+
+/* ---------- Easter egg 6️⃣7️⃣ ---------- */
+.s67 { display: inline-block; font-weight: 800; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  background: linear-gradient(90deg, #E8A33D, #E2574C, #8E6BF0, #E8A33D); background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: s67shine 4s linear infinite; }
+@keyframes s67shine { to { background-position: 300% 0; } }
+.s67--go { animation: s67shine 4s linear infinite, s67hands .9s cubic-bezier(.3,.6,.4,1) both; }
+@keyframes s67hands {
+  0% { transform: none; } 15% { transform: translateY(-6px) rotate(-10deg) scale(1.25); }
+  35% { transform: translateY(5px) rotate(9deg) scale(1.25); } 55% { transform: translateY(-5px) rotate(-8deg) scale(1.2); }
+  75% { transform: translateY(3px) rotate(5deg) scale(1.1); } 100% { transform: none; } }
+.fx67 { position: fixed; z-index: 9999; width: 0; height: 0; pointer-events: none; }
+.fx67 span { position: absolute; left: 0; top: 0; font-size: 22px; transform: translate(-50%, -50%); opacity: 0;
+  animation: fx67fly 1.2s cubic-bezier(.2,.7,.3,1) var(--t) forwards; }
+@keyframes fx67fly {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) rotate(calc(-1 * var(--a))) scale(.4); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(-1 * var(--d))) rotate(calc(-1 * var(--a))) scale(1.1); } }
+.fx67 b { position: absolute; left: 0; top: -54px; transform: translateX(-50%); white-space: nowrap; font: 900 18px/1 var(--display);
+  letter-spacing: .04em; text-transform: uppercase; color: #fff; padding: 6px 12px; border-radius: 999px; background: linear-gradient(90deg, #E8A33D, #E2574C, #8E6BF0);
+  box-shadow: 0 8px 20px -8px rgba(0,0,0,.5); animation: fx67tag 1.3s ease forwards; }
+@keyframes fx67tag { 0% { opacity: 0; transform: translateX(-50%) translateY(8px) scale(.7); } 20%, 75% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } 100% { opacity: 0; transform: translateX(-50%) translateY(-10px); } }
+@media (prefers-reduced-motion: reduce) { .s67, .s67--go { animation: none; color: #E2574C; background: none; } }

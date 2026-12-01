@@ -306,6 +306,70 @@ function refPoint() {
 }
 
 // Krátká vibrace na Androidu (iOS ji v prohlížeči nepodporuje, tam se nic nestane).
+/* ---------- Easter egg: 6️⃣7️⃣ ----------
+   Kdekoli se v appce objeví samostatné číslo 67 (cena 67 Kč, 67 hospod, 67 bodů…), dostane
+   nenápadný třpyt. Klepnutí na něj = „six seven“ efekt (rukama nahoru dolů, jako v tom memu).
+   Poprvé za návštěvu se efekt spustí sám. Kdo má vypnuté animace, dostane jen třpyt bez pohybu. */
+const RE67 = /(?<![\d.,:/])67(?![\d.,:/])/;
+const SKIP67 = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'OPTION', 'SELECT', 'CODE', 'svg', 'title']);
+let seen67 = false;
+function wrap67(root) {
+  if (!root || root.nodeType !== 1 && root.nodeType !== 3) return;
+  const nodes = [];
+  if (root.nodeType === 3) nodes.push(root);
+  else {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => (RE67.test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+    });
+    while (w.nextNode()) nodes.push(w.currentNode);
+  }
+  for (const n of nodes) {
+    const p = n.parentElement;
+    if (!p || p.closest('.s67, [contenteditable], .maplibregl-ctrl, [aria-hidden="true"]') || SKIP67.has(p.tagName)) continue;
+    const m = RE67.exec(n.data);
+    if (!m) continue;
+    const rest = n.splitText(m.index);
+    rest.splitText(2);
+    const s = document.createElement('span');
+    s.className = 's67';
+    s.title = '6️⃣7️⃣';
+    rest.replaceWith(s);
+    s.append(rest);
+    if (!seen67 && s.offsetParent) { seen67 = true; setTimeout(() => burst67(s), 700); }
+  }
+}
+function burst67(el) {
+  if (!el?.isConnected) return;
+  haptic(12);
+  el.classList.remove('s67--go');
+  void el.offsetWidth;
+  el.classList.add('s67--go');
+  if (reduceMotion()) return;
+  const r = el.getBoundingClientRect();
+  const layer = document.createElement('div');
+  layer.className = 'fx67';
+  layer.setAttribute('aria-hidden', 'true');
+  layer.style.left = Math.min(Math.max(r.left + r.width / 2, 90), innerWidth - 90) + 'px';
+  layer.style.top = Math.min(Math.max(r.top + r.height / 2, 80), innerHeight - 40) + 'px';
+  layer.innerHTML = ['6️⃣', '7️⃣', '🤲', '6️⃣', '7️⃣', '🍺', '6️⃣', '7️⃣']
+    .map((e, i) => `<span style="--a:${i * 45 + Math.round(Math.random() * 20)}deg;--d:${60 + Math.round(Math.random() * 50)}px;--t:${i * 30}ms">${e}</span>`).join('')
+    + '<b>six seven</b>';
+  document.body.append(layer);
+  setTimeout(() => layer.remove(), 1500);
+}
+function init67() {
+  const obs = new MutationObserver(list => {
+    for (const m of list) {
+      if (m.type === 'characterData') wrap67(m.target);
+      else for (const n of m.addedNodes) wrap67(n);
+    }
+  });
+  obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  wrap67(document.body);
+  document.addEventListener('click', e => { const s = e.target.closest?.('.s67'); if (s) burst67(s); });
+  // A kdo napíše 67 do hledání, taky dostane odměnu.
+  document.addEventListener('input', e => { if (e.target.matches?.('input[type="search"], #search') && e.target.value.trim() === '67') burst67(e.target); });
+}
 const haptic = (ms = 8) => {
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   try { navigator.vibrate?.(ms); } catch { /* nepodporováno */ }
@@ -403,6 +467,7 @@ async function boot() {
   initChipScroll();
   bindUi();
   initSheet();
+  init67();
   // Rychlé první vykreslení: kdo tu ještě nebyl přihlášený, vidí úvod hned – nečeká na databázi.
   if (!isDemo && !lsGet(SEEN_KEY)) show('login');
   const mlcss = $('#mlcss');
