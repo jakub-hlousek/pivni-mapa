@@ -3,9 +3,45 @@
   "source": "https://www.hospodskykviz.cz",
   "updated": "2026-12-01",
   "venues": [
-    { "name": "Pub Na Plech ÚT - Žižkov", "slug": "pub-na-plech-ut-zizkov", "lat": 50.08138667, "lng": 14.45384206, "day": 2, "time": "19:00", "next": "2026-12-01T19:00" },
-    { "name": "Pub Na Plech ČT - Žižkov", "slug": "pub-na-plech-ct-zizkov", "lat": 50.08138667, "lng": 14.45384206, "day": 4, "time": "19:00", "next": "2026-12-03T19:00" },
-    { "name": "Turnovská pivnice Churchill - Vinohrady", "slug": "turnovska-pivnice-churchill-vinohrady", "lat": 50.0846561, "lng": 14.4397975, "day": 5, "time": "18:00", "next": "2026-12-04T18:00" },
-    { "name": "Srdcovka U Drsnejch - Stodůlky", "slug": "srdcovka-u-drsnejch-stodulky", "lat": 50.04561868, "lng": 14.3218937, "day": 0, "time": "19:00", "next": "2026-12-06T19:00" }
+    {
+      "pubId": "KBrap21YqCfT3jeQrF5R",
+      "name": "Pub Na Plech ČT - Žižkov",
+      "slug": "pub-na-plech-ct-zizkov",
+      "lat": 50.081387,
+      "lng": 14.453842,
+      "day": 4,
+      "time": "19:00",
+      "next": "2026-12-03T19:00"
+    },
+    {
+      "pubId": "KBrap21YqCfT3jeQrF5R",
+      "name": "Pub Na Plech ÚT - Žižkov",
+      "slug": "pub-na-plech-ut-zizkov",
+      "lat": 50.081387,
+      "lng": 14.453842,
+      "day": 2,
+      "time": "19:00",
+      "next": "2026-12-01T19:00"
+    },
+    {
+      "pubId": "2PgBMQxYQRyX81WAMMX2",
+      "name": "Srdcovka U Drsnejch - Stodůlky",
+      "slug": "srdcovka-u-drsnejch-stodulky",
+      "lat": 50.045619,
+      "lng": 14.321894,
+      "day": 0,
+      "time": "19:00",
+      "next": "2026-12-06T19:00"
+    },
+    {
+      "pubId": "Js0llZvubm2HdeH8Vppd",
+      "name": "Turnovská pivnice Churchill - Vinohrady",
+      "slug": "turnovska-pivnice-churchill-vinohrady",
+      "lat": 50.084656,
+      "lng": 14.439797,
+      "day": 5,
+      "time": "18:00",
+      "next": "2026-12-04T18:00"
+    }
   ]
 }
