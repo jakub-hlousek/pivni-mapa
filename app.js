@@ -434,6 +434,16 @@ function enterApp() {
   presenceTick = setInterval(renderPresence, 30000);
   maybeStartTour();
   loadAutoData(true);
+  // Zkratky z ikony appky (dlouhé podržení na ploše): ?a=svolat / jsemtady / kvizy
+  const launch = new URLSearchParams(location.search).get('a');
+  if (launch) {
+    history.replaceState(history.state, '', location.pathname + location.hash);
+    setTimeout(() => {
+      if (launch === 'svolat') openEventEditor();
+      else if (launch === 'jsemtady') openCheckinPicker();
+      else if (launch === 'kvizy') { state.filters.quiz = true; filtersChanged(); if (!isDesktop()) setSnap('half'); }
+    }, 900);
+  }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadAutoData(); });
   if (isGuest()) { renderChips(); return; }
   // Správce webu (truffyx) je vždy Majitel – a tím i Chábr.
@@ -2038,9 +2048,24 @@ function verdictHtml(p) {
   </div>`;
 }
 
+// Podzimní zdražení pivovarů 2026 (ČT24, Kurzy.cz): cena zapsaná před datem zdražení daného piva
+// dostane štítek „před zdražením“, ať parta ví, že je čas ji ověřit. Další vlny stačí připsat sem.
+const PRICE_HIKES = [
+  { from: '2026-10-01', re: /pilsner|plzen|prazdroj|gambrinus|radegast|kozel|birell|velkopopovick/, who: 'Prazdroj' },
+  { from: '2026-10-15', re: /bernard/, who: 'Bernard' },
+  { from: '2026-11-01', re: /budvar|budweiser|budejovick/, who: 'Budvar' },
+];
+function hikeFor(t) {
+  if (!t.at || t.web) return null;
+  const b = norm(t.beer);
+  return PRICE_HIKES.find(h => h.re.test(b) && t.at < Date.parse(h.from) && Date.now() >= Date.parse(h.from)) || null;
+}
 function tapHtml(t) {
-  const old = t.at && Date.now() - t.at > STALE_DAYS * 86400000
-    ? `<span class="tap__old" title="Cena z roku ${new Date(t.at).getFullYear()}, stojí za ověření">${new Date(t.at).getFullYear()}</span>` : '';
+  const hike = hikeFor(t);
+  const old = hike
+    ? `<span class="tap__old tap__hike" title="${esc(hike.who)} od ${new Date(hike.from).toLocaleDateString('cs')} zdražil – cena je zapsaná dřív, stojí za ověření">před zdražením</span>`
+    : t.at && Date.now() - t.at > STALE_DAYS * 86400000
+      ? `<span class="tap__old" title="Cena z roku ${new Date(t.at).getFullYear()}, stojí za ověření">${new Date(t.at).getFullYear()}</span>` : '';
   // Cena z internetu: označená „neověřeno“, dokud ji někdo z party nepotvrdí svým jménem.
   const src = typeof t.src === 'string' && /^https:\/\//.test(t.src) ? t.src : '';
   const web = t.web ? `<span class="tap__web${t.stale ? ' is-stale' : ''}" title="${t.stale ? 'Při poslední kontrole cena na webu hospody nesouhlasila – mohla se změnit' : 'Cena z webu hospody, nikdo z party ji zatím nepotvrdil'}">${t.stale ? '⚠️ na webu se změnila?' : 'neověřeno'}${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">zdroj</a>` : ''}</span>` : '';
@@ -3225,6 +3250,10 @@ function renderDock() {
   $('#dockFab').setAttribute('aria-label', `Parta${news ? ` (${news} novinek)` : ''}`);
   if (state.page === 'social') renderSocial(true);
   renderNav();
+  // Odznak na ikoně nainstalované appky (jako u nativních aplikací): zprávy, pozvánky, žádosti.
+  try {
+    if ('setAppBadge' in navigator) news ? navigator.setAppBadge(news) : navigator.clearAppBadge();
+  } catch { /* nepodporováno */ }
 }
 /* Akce nahoře uprostřed mapy – hlavní „co se dneska děje“. */
 function renderEvbar() {

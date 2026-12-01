@@ -4,16 +4,24 @@
   "short_name": "Zaplout",
   "description": "Nejbližší použitelná hospoda, kam zaplout. Od chábrů, chábrům. Kde to nalezneš, co čepují a HLAVNĚ za kolik.",
   "lang": "cs",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#F6F5F2",
   "theme_color": "#17161B",
+  "categories": ["food", "social", "lifestyle"],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Svolat partu", "short_name": "Svolat", "description": "Založ akci – pivo, kvíz, cokoli", "url": "./?a=svolat", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Jsem v hospodě", "short_name": "Jsem tady", "description": "Dej vědět přátelům, kde jsi", "url": "./?a=jsemtady", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Hospody s kvízem", "short_name": "Kvízy", "description": "Kde se hraje Hospodský kvíz", "url": "./?a=kvizy", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
 }
