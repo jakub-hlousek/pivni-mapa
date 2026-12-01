@@ -2023,6 +2023,8 @@ function openDetail(id, { push = true } = {}) {
   haptic();
   if (!isDesktop() && $('#sheet').dataset.snap === 'peek') setSnap('half');
   if (state.mapReady) map.setFeatureState({ source: 'pubs', id }, { active: true });
+  // Kurátor výčepu potřebuje hodnocení a jídla celé skvadry – načíst jednou, pak už z paměti.
+  if (!globalStats && !isGuest()) loadGlobalStats().then(() => { if (state.openId === id) renderDetail(); }).catch(() => {});
   requestAnimationFrame(() => {
     map.easeTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 15.5), padding: mapPadding(), duration: 700 });
   });
@@ -2142,6 +2144,15 @@ function renderDetail() {
       <div class="cameo__text">Na mapu ji přidal(a) <strong>${esc(author.name || nameOf(p.addedBy))}</strong>${author.founder ? ' <em>· zakladatel mapy</em>' : ''}<br>${fmtDate(p.createdAt)}</div>
       <span class="cameo__go" aria-hidden="true">›</span>
     </button>
+    ${(() => {
+      const c = curatorOf(p);
+      if (!c) return `<p class="curator-none">🎖️ Kurátora výčepu tahle hospoda zatím nemá. Ověř ceny, ohodnoť ji, a je tvoje.</p>`;
+      return `<button class="cameo cameo--curator" data-profile="${esc(c.uid)}" aria-label="Profil: ${esc(nameOf(c.uid))}">
+        ${avatarHtml(c.uid)}
+        <div class="cameo__text">🎖️ Kurátor výčepu <strong>${esc(nameOf(c.uid))}</strong><br>stará se o ni nejvíc ze skvadry</div>
+        <span class="cameo__go" aria-hidden="true">›</span>
+      </button>`;
+    })()}
     ${canManage ? `<div class="d-foot"><button class="linkbtn" data-act="move">Upravit polohu</button><button class="linkbtn danger" data-act="delete">Smazat hospodu</button></div>` : ''}
   </article>`;
 
@@ -2654,6 +2665,7 @@ const ACHIEVEMENTS = [
   { icon: '🗺️', name: 'Pětiletka', desc: 'Přidej 5 hospod', test: s => s.pubs >= 5 },
   { icon: '🏆', name: 'Plán splněn na 150 %', desc: 'Přidej 15 hospod', test: s => s.pubs >= 15 },
   { icon: '✅', name: 'Brigádník', desc: 'Ověř ceny ve 3 cizích hospodách', test: s => s.verified >= 3 },
+  { icon: '🎖️', name: 'Kurátor výčepu', desc: 'Starej se o hospodu nejvíc ze skvadry', test: s => s.curated >= 1 },
   { icon: '⭐', name: 'Kritik', desc: 'Ohodnoť 5 hospod', test: s => s.rated >= 5 },
   { icon: '🍽️', name: 'Labužník', desc: 'Zapiš 3 jídla', test: s => s.foods >= 3 },
   { icon: '🏅', name: 'Zakladatel', desc: 'Položil základy mapy', test: (s, p) => !!p.founder, secret: true },
@@ -2673,6 +2685,66 @@ function avatarHtml(uid, cls = '', profile) {
 const crownHtml = p => (p?.role === 'owner' ? '<i class="crown" title="Majitel Zaplout" aria-label="Majitel">👑</i>' : '');
 
 let globalStats = null;
+/* ---------- Kurátor výčepu (rajonizace) ----------
+   Každá hospoda má svého štamgasta, který se o ni stará nejvíc: ověřuje ceny, hodnotí, zapisuje
+   jídla, chodí tam na akce. Kdo nasbírá nejvíc (aspoň CURATOR_MIN), je Kurátor výčepu. */
+const CURATOR_MIN = 4;
+function curatorScores(p) {
+  const s = new Map();
+  const add = (u, n) => { if (u && !isBannedUid(u)) s.set(u, (s.get(u) || 0) + n); };
+  add(p.addedBy, 1);
+  add(p.verifiedBy, 3);
+  if (globalStats) {
+    for (const r of globalStats.ratings) if (r.pubId === p.id && RATINGS.some(c => r[c.key])) add(r.uid, 2);
+    const food = {};
+    for (const f of globalStats.food) if (f.pubId === p.id && (food[f.by] = (food[f.by] || 0) + 1) <= 2) add(f.by, 1);
+  }
+  const ev = {};
+  for (const e of state.events || []) if (e.pubId === p.id) for (const u of e.going || []) if ((ev[u] = (ev[u] || 0) + 1) <= 3) add(u, 1);
+  return s;
+}
+function curatorOf(p) {
+  if (!p) return null;
+  const best = [...curatorScores(p)].sort((a, b) => b[1] - a[1] || (a[0] === p.verifiedBy ? -1 : b[0] === p.verifiedBy ? 1 : 0))[0];
+  return best && best[1] >= CURATOR_MIN ? { uid: best[0], score: best[1] } : null;
+}
+const curatedBy = uid => (state.pubs || []).filter(p => curatorOf(p)?.uid === uid);
+
+/* ---------- Nástěnka úderníků ----------
+   Počítá přínos pro skvadru (hospody, ověřené ceny, hodnocení, jídla) – nikdy ne vypitá piva. */
+function monthScores(ts = Date.now()) {
+  const d = new Date(ts), from = new Date(d.getFullYear(), d.getMonth(), 1).getTime(), to = new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime();
+  const inM = t => t >= from && t < to;
+  const s = new Map();
+  const add = (u, n) => { if (u && u !== 'simon' && !isBannedUid(u) && state.profiles[u]) s.set(u, (s.get(u) || 0) + n); };
+  for (const p of state.pubs || []) {
+    if (inM(p.createdAt)) add(p.addedBy, POINTS.pub);
+    if (inM(p.verifiedAt)) add(p.verifiedBy, POINTS.verify);
+  }
+  if (globalStats) {
+    for (const r of globalStats.ratings) if (inM(r.at) && RATINGS.some(c => r[c.key])) add(r.uid, POINTS.rating);
+    for (const f of globalStats.food) if (inM(f.createdAt)) add(f.by, POINTS.food);
+  }
+  return [...s].sort((a, b) => b[1] - a[1]);
+}
+function boardHtml() {
+  const month = monthScores();
+  const all = Object.keys(state.profiles).filter(u => u !== 'simon' && !isBannedUid(u))
+    .map(u => [u, statsFor(u).points]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const mName = new Date().toLocaleDateString('cs-CZ', { month: 'long' });
+  const top = month[0];
+  return `<section class="board" aria-label="Nástěnka úderníků">
+    <div class="board__head"><span>📌 Nástěnka úderníků</span><small>${esc(mName)} ${new Date().getFullYear()}</small></div>
+    ${top ? `<button class="board__hero" data-profile="${esc(top[0])}">
+        ${avatarHtml(top[0])}
+        <span><small>⚒️ Úderník měsíce</small><b>${esc(nameOf(top[0]))}</b><em>plán splněn: ${top[1]} b.</em></span>
+      </button>` : `<p class="board__empty">Úderník měsíce zatím není. Ověř ceny v pár hospodách a nástěnka je tvoje.</p>`}
+    ${month.length > 1 ? `<ol class="board__list">${month.slice(1, 5).map(([u, n], i) => `<li><button data-profile="${esc(u)}"><span>${i + 2}.</span><b>${esc(nameOf(u))}</b><em>${n} b.</em></button></li>`).join('')}</ol>` : ''}
+    ${all.length ? `<p class="board__all">Za celou dobu: ${all.map(([u, n]) => `<button class="linkbtn" data-profile="${esc(u)}">${rankFor(n).icon} ${esc(nameOf(u))}</button>`).join(' · ')}</p>` : ''}
+    <p class="board__rules">Body za přínos pro skvadru: hospoda ${POINTS.pub}, ověření ceny ${POINTS.verify}, hodnocení ${POINTS.rating}, jídlo ${POINTS.food}. Piva se nepočítají.</p>
+  </section>`;
+}
+
 async function loadGlobalStats(force) {
   if (globalStats && !force && Date.now() - globalStats.at < 60000) return globalStats;
   const [ratings, food] = await Promise.all([store.getAllRatings().catch(() => []), store.getAllFood().catch(() => [])]);
@@ -2686,7 +2758,7 @@ function statsFor(uid) {
   const rated = globalStats ? globalStats.ratings.filter(r => r.uid === uid && RATINGS.some(c => r[c.key])).length : 0;
   const foods = globalStats ? globalStats.food.filter(f => f.by === uid).length : 0;
   const points = pubList.length * POINTS.pub + verified * POINTS.verify + rated * POINTS.rating + foods * POINTS.food;
-  return { pubs: pubList.length, pubList, verified, rated, foods, points };
+  return { pubs: pubList.length, pubList, verified, rated, foods, points, get curated() { return curatedBy(uid).length; } };
 }
 /* ---------- Seznamka štamgastů: kam kdo chodí a co máte společného ----------
    „Kam chodí“ skládáme z toho, co člověk v appce dělá: přidal, ověřil cenu, hodnotil, zapsal jídlo,
@@ -2828,6 +2900,15 @@ function renderProfilePage(keepForm) {
         ${friendRel(uid) === 'none' ? '<small class="muted">Přidej si ho mezi maníky – třeba se potkáte u piva naživo.</small>' : ''}
       </section>` : '';
     })() : ''}
+
+    ${(() => {
+      const cur = curatedBy(uid);
+      if (!cur.length) return '';
+      return `<section class="section">
+        <div class="section__head"><span class="label">🎖️ Kurátor výčepu</span><span class="muted">${cur.length} ${plural(cur.length, 'hospoda', 'hospody', 'hospod')}</span></div>
+        <div class="minilist">${cur.map(p => `<button class="minilist__item" data-open-pub="${esc(p.id)}"><span>${esc(p.name)}</span><span class="muted">${esc(shownPrice(p) || 'cena chybí')}</span></button>`).join('')}</div>
+      </section>`;
+    })()}
 
     ${(() => {
       const fav = favPubsOf(uid).slice(0, 5);
@@ -3493,7 +3574,10 @@ function renderSocial(keep) {
     <div id="socialInner" class="social__inner"></div>
   </div>`;
   if (tab === 'chats') renderChats();
-  else if (tab === 'activity') renderActivity();
+  else if (tab === 'activity') {
+    renderActivity();
+    if (!globalStats) loadGlobalStats().then(() => { if (state.page === 'social' && state.socialTab === 'activity') renderActivity(); }).catch(() => {});
+  }
   else if (tab === 'events') $('#socialInner').innerHTML = eventsTabHtml();
   else $('#socialInner').innerHTML = friendsTabHtml();
   if (keep) $('#pageBody').scrollTop = scroll;
@@ -3736,7 +3820,7 @@ function activityItems() {
   for (const p of state.pubs || []) {
     if (p.createdAt) items.push({ at: p.createdAt, by: p.addedBy, pub: p, icon: '📍', verb: 'přidal(a) na mapu' });
     if (p.verifiedAt && p.verifiedBy && p.verifiedAt - (p.createdAt || 0) > 60000)
-      items.push({ at: p.verifiedAt, by: p.verifiedBy, pub: p, icon: '✅', verb: 'ověřil(a) ceny v' });
+      items.push({ at: p.verifiedAt, by: p.verifiedBy, pub: p, icon: '✅', verb: 'ověřil(a) ceny:' });
   }
   if (globalStats) {
     for (const r of globalStats.ratings) {
@@ -3745,7 +3829,7 @@ function activityItems() {
     }
     for (const f of globalStats.food) {
       const p = pubById(f.pubId);
-      if (p && f.createdAt) items.push({ at: f.createdAt, by: f.by, pub: p, icon: f.verdict === 'down' ? '👎' : '🍽️', verb: `zapsal(a) jídlo „${f.dish}“ v` });
+      if (p && f.createdAt) items.push({ at: f.createdAt, by: f.by, pub: p, icon: f.verdict === 'down' ? '👎' : '🍽️', verb: `zapsal(a) jídlo „${f.dish}“:` });
     }
   }
   return items.sort((a, b) => b.at - a.at);
@@ -3791,6 +3875,7 @@ function renderActivity() {
   (inSocial ? $('#socialInner') : $('#pageBody')).innerHTML = `<div class="activity">
     ${inSocial ? '' : `<h2 class="h-title">Aktivita</h2>
     <p class="muted" style="margin:4px 0 14px">Co se ve skvadře děje: nové hospody, ověřené ceny, hodnocení a jídla.</p>`}
+    ${boardHtml()}
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button class="chip chip--flat" role="tab" aria-selected="${tab === k}" data-acttab="${k}">${l}</button>`).join('')}</div>
     ${!globalStats ? '<p class="fine">Načítám hodnocení a jídla…</p>' : ''}
     <div class="feed">${html || (tab === 'friends' && !fr.size

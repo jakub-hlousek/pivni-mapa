@@ -1472,3 +1472,29 @@ button.brand:active { transform: scale(.88) rotate(-6deg); }
 html[data-fresh] body[data-screen="loading"] #login { display: grid; }
 html[data-fresh] body[data-screen="loading"] .splash { opacity: 0; visibility: hidden; }
 html[data-fresh] body[data-screen="login"] #login { animation: none; }
+
+/* ---------- Nástěnka úderníků (retro nástěnka ze závodní jídelny) ---------- */
+.board { position: relative; margin: 4px 0 18px; padding: 16px 16px 12px; border-radius: 6px;
+  background: #E9DCC0; color: #2B2620; box-shadow: inset 0 0 0 6px #B98B5A, 0 10px 24px -14px rgba(0,0,0,.45);
+  background-image: radial-gradient(rgba(120,90,50,.13) 1px, transparent 1.4px); background-size: 7px 7px; }
+.board__head { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 4px 10px; border-bottom: 2px dashed rgba(43,38,32,.35); }
+.board__head span { font: 800 17px/1 var(--display); letter-spacing: .02em; text-transform: uppercase; }
+.board__head small { font: 600 12px/1 ui-monospace, "Courier New", monospace; }
+.board__hero { display: flex; gap: 12px; align-items: center; width: 100%; margin: 12px 0 8px; padding: 12px; border: 0; cursor: pointer; text-align: left;
+  background: #FBF6EA; color: inherit; border-radius: 3px; box-shadow: 0 6px 14px -8px rgba(0,0,0,.4); transform: rotate(-1.2deg); position: relative; }
+.board__hero::before { content: '📍'; position: absolute; top: -10px; left: 50%; transform: translateX(-50%) rotate(8deg); font-size: 18px; }
+.board__hero span { display: grid; gap: 2px; }
+.board__hero small { font: 700 11px/1.2 ui-monospace, "Courier New", monospace; text-transform: uppercase; letter-spacing: .06em; color: #9A2B1E; }
+.board__hero b { font: 800 20px/1.1 var(--display); }
+.board__hero em { font: 500 13px/1.2 ui-monospace, "Courier New", monospace; font-style: normal; }
+.board__list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.board__list button { display: flex; gap: 8px; align-items: baseline; width: 100%; padding: 6px 8px; border: 0; background: rgba(251,246,234,.6); color: inherit; border-radius: 3px; cursor: pointer; font: 500 14px/1.2 var(--sans); text-align: left; }
+.board__list b { flex: 1; font-weight: 700; }
+.board__list em, .board__list span { font: 500 13px/1 ui-monospace, "Courier New", monospace; font-style: normal; }
+.board__all { margin: 8px 2px 0; font: 500 13px/1.5 var(--sans); }
+.board__all .linkbtn { color: inherit; }
+.board__empty { margin: 12px 4px; font: 500 14px/1.4 ui-monospace, "Courier New", monospace; }
+.board__rules { margin: 8px 2px 0; font: 500 11px/1.4 ui-monospace, "Courier New", monospace; opacity: .75; }
+.cameo--curator { margin-top: 8px; }
+.curator-none { margin: 10px 2px 0; font-size: 13px; color: var(--ink-2); }
+.board__head { gap: 10px; flex-wrap: wrap; }
