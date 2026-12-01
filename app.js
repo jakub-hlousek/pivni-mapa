@@ -424,6 +424,8 @@ function enterApp() {
     state.pubs = withAutoData(list);
     render();
     if (first) { fitToPubs(); loadNearby(); } else renderNearby();
+    clearTimeout(state.priceWatchT);
+    state.priceWatchT = setTimeout(checkPriceWatch, first ? 4000 : 800);
     if (state.openId) renderDetail();
     if (state.pendingDeepLink && list.some(p => p.id === state.pendingDeepLink)) {
       openDetail(state.pendingDeepLink, { push: false });
@@ -3127,6 +3129,7 @@ function showEventAlert(e, more = 0) {
   const me = state.user.uid;
   const inv = e.invited?.includes(me);
   let box = $('#evalert');
+  if (box?.classList.contains('evalert--price')) { box.remove(); box = null; }
   if (!box) { box = document.createElement('aside'); box.id = 'evalert'; box.className = 'evalert'; box.setAttribute('role', 'status'); document.body.append(box); }
   state.eventAlert = e.id;
   box.innerHTML = `<button class="evalert__x" data-eva="x" aria-label="Zavřít">✕</button>
@@ -3159,6 +3162,63 @@ document.addEventListener('click', async ev => {
   if (a === 'open') openSocial('events');
   hideEventAlert();
 });
+/* ---------- Hlídač zdražení ----------
+   Hlídá ověřené ceny v hospodách, kam člověk chodí (přidal, ověřil, hodnotil, chodí na akce).
+   Když tam někdo z party zapíše vyšší cenu, ukáže se karta s nejbližší levnější hospodou
+   (ideálně s jeho pivem). Vše jen v tomto zařízení – nic se neukládá do databáze. */
+const verifiedCheapest = p => cheapest({ taps: (p.taps || []).filter(t => !t.web) });
+function cheaperNear(p, than) {
+  const mine = new Set(myBeers().map(norm));
+  return (state.pubs || [])
+    .filter(x => x.id !== p.id && !x.closed)
+    .map(x => ({ x, c: verifiedCheapest(x), d: distance(p, x), beer: (x.taps || []).some(t => !t.web && mine.has(norm(t.beer))) }))
+    .filter(o => o.c != null && o.c < than && o.d < 2000)
+    .sort((a, b) => (b.beer - a.beer) || (a.d - b.d))[0] || null;
+}
+function checkPriceWatch() {
+  const me = state.user?.uid;
+  if (!me || isGuest() || !state.rawPubs) return;
+  const key = 'zaplout-pricewatch-' + me;
+  let seen = {};
+  try { seen = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* poškozené – začneme znovu */ }
+  const fresh = !Object.keys(seen).length;
+  const raw = new Map(state.rawPubs.map(p => [p.id, p]));
+  const ups = [];
+  for (const { p } of favPubsOf(me).slice(0, 12)) {
+    const c = verifiedCheapest(raw.get(p.id) || p);
+    if (c == null) continue;
+    const was = seen[p.id];
+    if (!fresh && was != null && c - was >= 1) ups.push({ p, was, now: c });
+    seen[p.id] = Math.round(c);
+  }
+  try { localStorage.setItem(key, JSON.stringify(seen)); } catch { /* plné úložiště */ }
+  if (!ups.length) return;
+  if ($('#evalert')) { state.priceWatchT = setTimeout(checkPriceWatch, 22000); return; }
+  showPriceAlert(ups.sort((a, b) => (b.now - b.was) - (a.now - a.was))[0], ups.length - 1);
+}
+function showPriceAlert({ p, was, now }, more) {
+  const alt = cheaperNear(p, now);
+  const box = document.createElement('aside');
+  box.id = 'evalert'; box.className = 'evalert evalert--price'; box.setAttribute('role', 'status');
+  box.innerHTML = `<button class="evalert__x" data-pa="x" aria-label="Zavřít">✕</button>
+    <div class="evalert__body"><span class="evalert__icon">📈</span>
+      <div><small>Hlídač zdražení${more ? ` · +${more} další` : ''}</small>
+      <b>Zdražili: ${esc(p.name)}</b>
+      <span>${Math.round(was)} → <strong>${Math.round(now)} Kč</strong> za půllitr${alt ? ` · levněji: ${esc(alt.x.name)} ${Math.round(alt.c)} Kč (${fmtDist(alt.d)})${alt.beer ? ' ⭐' : ''}` : ''}</span></div></div>
+    <div class="evalert__acts">
+      ${alt ? `<button class="btn btn--sm" data-pa="alt" data-id="${esc(alt.x.id)}">Ukázat levnější</button>` : ''}
+      <button class="${alt ? 'linkbtn' : 'btn btn--sm'}" data-pa="pub" data-id="${esc(p.id)}">Detail</button>
+    </div>`;
+  document.body.append(box);
+  const close = () => { box.classList.add('out'); setTimeout(() => box.remove(), 250); };
+  box.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-pa]');
+    if (!b) return;
+    if (b.dataset.id) openDetail(b.dataset.id);
+    close();
+  });
+  setTimeout(close, 15000);
+}
 function systemNotify(e) {
   if (document.visibilityState === 'visible' || !('Notification' in window) || Notification.permission !== 'granted') return;
   const T = EVENT_TYPES[e.type] || EVENT_TYPES.other;
