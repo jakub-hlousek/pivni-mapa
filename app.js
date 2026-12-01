@@ -1085,7 +1085,9 @@ function renderList(list) {
   // Při filtru Kvízy: odkaz na celý rozpis – kvízové hospody, které nemáte, si parta přidá sama
   // a robot k nim kvíz doplní automaticky.
   const quizMore = state.filters.quiz ? `<a class="quizmore" href="https://www.hospodskykviz.cz/hospody" target="_blank" rel="noopener">
-      <span>🧠</span><span><b>Další kvízové hospody na hospodskykviz.cz ↗</b><small>Chodíte jinam? Přidej hospodu na mapu a kvíz se k ní do druhého dne doplní sám.</small></span></a>` : '';
+      <span>🧠</span><span><b>Další kvízové hospody na hospodskykviz.cz ↗</b><small>Chodíte jinam? Přidej hospodu na mapu a kvíz se k ní do druhého dne doplní sám.</small></span></a>`
+    // Bez filtru jen nenápadný řádek na konci seznamu.
+    : `<p class="quizhint">🧠 Rádi kvízujete? <a href="https://www.hospodskykviz.cz/hospody" target="_blank" rel="noopener">Kde se hraje Hospodský kvíz ↗</a></p>`;
   if (!n) {
     el.innerHTML = '<div class="empty"><strong>Nic takového</strong>Zkus jiné hledání nebo vypni filtry.</div>' + quizMore;
     return;
@@ -3247,7 +3249,17 @@ function renderEvbar() {
   const more = list.length + inv.filter(e => !list.includes(e)).length - shown.length;
   bar.innerHTML = `<div class="evbar__in">
     <button class="evbar__head" data-evbar="all" title="Všechny akce party"><span>📅</span><b>Akce</b>${more > 0 ? `<small>+${more}</small>` : ''}</button>
-    ${shown.length ? shown.map(chip).join('') : `<span class="evbar__empty">Zatím nikdo nic nesvolal. Buď první 🍻</span>`}
+    ${shown.length ? shown.map(chip).join('') : (() => {
+      // Nic svolaného? Nenápadně připomenout dnešní kvíz v hospodě z mapy (nejbližší, který ještě nezačal).
+      const now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+      const ref = refPoint();
+      const qz = (state.pubs || []).filter(p => quizToday(p)).map(p => ({ p, q: quizOf(p) }))
+        .filter(x => { const [h, m] = (x.q.time || '19:00').split(':').map(Number); return h * 60 + m + 30 > mins; })
+        .sort((a, b) => distance(ref, a.p) - distance(ref, b.p))[0];
+      return qz
+        ? `<button class="evbar__ev evbar__quiz" data-evbar-quiz="${esc(qz.p.id)}"><span class="evbar__icon">🧠</span><span class="evbar__txt"><b>Dnes kvíz · ${esc(qz.p.name)}</b><small>od ${esc(qz.q.time || '19:00')} · seženeš tým?</small></span></button>`
+        : `<span class="evbar__empty">Zatím nikdo nic nesvolal. Buď první 🍻</span>`;
+    })()}
     <button class="evbar__new" data-evbar="new">＋ <span>Svolat partu</span></button>
   </div>`;
 }
@@ -4314,6 +4326,8 @@ function bindUi() {
   $('#dockEvents').onclick = () => openSocial('events');
   $('#bnav').onclick = ev => { const b = ev.target.closest('[data-nav]'); if (b) navGo(b.dataset.nav); };
   $('#evbar').onclick = ev => {
+    const qb = ev.target.closest('[data-evbar-quiz]');
+    if (qb) { openEventEditor(qb.dataset.evbarQuiz, 'quiz'); return; }
     const b = ev.target.closest('[data-evbar], [data-evbar-ev]');
     if (!b) return;
     if (b.dataset.evbar === 'new') return openEventEditor();
