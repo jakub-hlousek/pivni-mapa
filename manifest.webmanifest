@@ -20,8 +20,8 @@
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "Svolat partu", "short_name": "Svolat", "description": "Založ akci – pivo, kvíz, cokoli", "url": "./?a=svolat", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
-    { "name": "Jsem v hospodě", "short_name": "Jsem tady", "description": "Dej vědět přátelům, kde jsi", "url": "./?a=jsemtady", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Svolat chábry", "short_name": "Svolat", "description": "Založ akci – pivo, kvíz, cokoli", "url": "./?a=svolat", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Jsem v hospodě", "short_name": "Jsem tady", "description": "Dej vědět kámošům, kde jsi", "url": "./?a=jsemtady", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "Hospody s kvízem", "short_name": "Kvízy", "description": "Kde se hraje Hospodský kvíz", "url": "./?a=kvizy", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
 }
