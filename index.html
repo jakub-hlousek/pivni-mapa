@@ -38,7 +38,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <script src="boot.js?v=1"></script>
   <!-- Strukturovaný popis pro vyhledávače a AI asistenty -->
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Zaplout","alternateName":"Zaplout · pivní mapa od chábrů","url":"https://jakub-hlousek.github.io/pivni-mapa/","applicationCategory":"LifestyleApplication","operatingSystem":"Web, iOS, Android","inLanguage":"cs","description":"Mapa hospod s cenami piva ověřenými chábry, hospodskými kvízy a akcemi, kde se lidi potkávají naživo.","offers":{"@type":"Offer","price":"0","priceCurrency":"CZK"},"author":{"@type":"Person","name":"truffyx (Jakub Hloušek)"},"copyrightYear":2026}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Zaplout","alternateName":"Zaplout · pivní mapa od chábrů","url":"https://jakub-hlousek.github.io/pivni-mapa/","applicationCategory":"LifestyleApplication","operatingSystem":"Web, iOS, Android","inLanguage":"cs","description":"Mapa hospod s cenami piva ověřenými skvadrou, hospodskými kvízy a akcemi, kde se lidi potkávají naživo.","offers":{"@type":"Offer","price":"0","priceCurrency":"CZK"},"author":{"@type":"Person","name":"truffyx (Jakub Hloušek)"},"copyrightYear":2026}</script>
   <link rel="icon" href="icon-small.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -115,7 +115,7 @@
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
     </button>
     <!-- Mobil: vstup do Party -->
-    <button class="ctl dock-fab" id="dockFab" aria-label="Chábři" hidden></button>
+    <button class="ctl dock-fab" id="dockFab" aria-label="Skvadra" hidden></button>
   </div>
 
   <!-- Mobil: spodní lišta pod palcem -->
@@ -124,18 +124,18 @@
     <button class="bnav__btn" data-nav="list"><span class="bnav__icon">🍺</span><span>Hospody</span></button>
     <button class="bnav__add" data-nav="add" aria-label="Přidat hospodu"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="bnav__btn" data-nav="events"><span class="bnav__icon">📅</span><span>Akce</span><b class="bnav__badge" hidden></b></button>
-    <button class="bnav__btn" data-nav="people"><span class="bnav__icon">👥</span><span>Chábři</span><b class="bnav__badge" hidden></b></button>
+    <button class="bnav__btn" data-nav="people"><span class="bnav__icon">👥</span><span>Skvadra</span><b class="bnav__badge" hidden></b></button>
   </nav>
 
-  <!-- Akce chábrů nahoře uprostřed mapy -->
-  <section class="evbar" id="evbar" aria-label="Akce chábrů" hidden></section>
+  <!-- Akce skvadry nahoře uprostřed mapy -->
+  <section class="evbar" id="evbar" aria-label="Akce skvadry" hidden></section>
 
-  <!-- Počítač: Chábři – lidé online, zprávy, aktivita -->
-  <nav class="dock" id="dock" aria-label="Chábři" hidden>
-    <button class="dock__people" id="dockPeople" title="Kámoši a kdo je online"></button>
-    <button class="dock__btn" id="dockEvents" title="Akce – svolej chábry"></button>
+  <!-- Počítač: Skvadra – lidé online, zprávy, aktivita -->
+  <nav class="dock" id="dock" aria-label="Skvadra" hidden>
+    <button class="dock__people" id="dockPeople" title="Maníci a kdo je online"></button>
+    <button class="dock__btn" id="dockEvents" title="Akce – svolej skvadru"></button>
     <button class="dock__btn" id="dockChats" title="Zprávy"></button>
-    <button class="dock__btn" id="dockAct" title="Aktivita chábrů"><span class="dock__icon">⚡</span></button>
+    <button class="dock__btn" id="dockAct" title="Aktivita skvadry"><span class="dock__icon">⚡</span></button>
   </nav>
 
   <!-- Panel: seznam / detail. Na mobilu vytahovací list, na počítači plovoucí karta. -->
@@ -158,7 +158,7 @@
             </button>
         </div>
         <p class="presence" id="presence" hidden></p>
-        <button class="guestbar" id="guestBar"><span>👋 Prohlížíš jako host</span><small>Přihlas se a můžeš přidávat, hodnotit a psát kámošům</small><b>Přihlásit</b></button>
+        <button class="guestbar" id="guestBar"><span>👋 Prohlížíš jako host</span><small>Přihlas se a můžeš přidávat, hodnotit a psát maníkům</small><b>Přihlásit</b></button>
         <div class="list" id="list"></div>
         <section class="nearby" id="nearby" hidden aria-label="Hospody v okolí, které na mapě ještě nejsou"></section>
         <p class="tribute">Základy téhle mapy existují díky <b>Šimonovi</b> a <b>Jáchymovi</b>. Na zdraví!</p>
@@ -205,9 +205,9 @@
 
       <ul class="landing__feats">
         <li><span>📍</span><div><b>Hospody kolem tebe</b><small>Seřazené podle vzdálenosti, s cenou půllitru na první pohled.</small></div></li>
-        <li><span>🍺</span><div><b>Co čepují a za kolik</b><small>Ceny ověřují chábři. Víš, jestli je to za 45, nebo za 75.</small></div></li>
+        <li><span>🍺</span><div><b>Co čepují a za kolik</b><small>Ceny ověřuje skvadra. Víš, jestli je to za 45, nebo za 75.</small></div></li>
         <li><span>🧽</span><div><b>Hodnocení, které jinde nenajdeš</b><small>Trubky od pípy, obsluha, pěna i záchody.</small></div></li>
-        <li><span>👥</span><div><b>Kámoši a zprávy</b><small>Pošli kámošovi hospodu a domluvte se, kam se jde.</small></div></li>
+        <li><span>👥</span><div><b>Maníci a zprávy</b><small>Pošli kámošovi hospodu a domluvte se, kam se jde.</small></div></li>
       </ul>
 
       <div class="landing__cta">
@@ -225,7 +225,7 @@
             <tr><td>Přidávat hospody a ceny</td><td class="no">✕</td><td>✓</td></tr>
             <tr><td>Hodnotit, zapisovat jídlo, fotit</td><td class="no">✕</td><td>✓</td></tr>
             <tr><td>Vidět, kdo co přidal</td><td class="no">✕</td><td>✓</td></tr>
-            <tr><td>Kámoši, zprávy, aktivita</td><td class="no">✕</td><td>✓</td></tr>
+            <tr><td>Maníci, zprávy, aktivita</td><td class="no">✕</td><td>✓</td></tr>
             <tr><td>Profil, hodnosti a odznaky</td><td class="no">✕</td><td>✓</td></tr>
           </tbody>
         </table>
@@ -335,10 +335,10 @@
     </div>
   </div>
 
-  <!-- Akce: svolej chábry -->
+  <!-- Akce: svolej skvadru -->
   <div class="modal" id="eventModal">
     <div class="modal__backdrop" data-close></div>
-    <div class="modal__card" role="dialog" aria-modal="true" aria-label="Svolat chábry">
+    <div class="modal__card" role="dialog" aria-modal="true" aria-label="Svolat skvadru">
       <button class="iconbtn x" data-close aria-label="Zavřít">✕</button>
       <div id="evBody"></div>
     </div>
@@ -367,6 +367,6 @@
 
   <!-- Knihovna mapy se stahuje hned, ale spustí ji až app.js po prvním vykreslení (rychlejší start na mobilu). -->
   <link rel="preload" as="script" id="mljs" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous">
-  <script type="module" src="app.js?v=60"></script>
+  <script type="module" src="app.js?v=61"></script>
 </body>
 </html>
