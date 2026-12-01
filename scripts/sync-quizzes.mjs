@@ -71,12 +71,28 @@ async function loadPubs() {
 async function venueSlugs() {
   const robots = await get(`${SITE}/robots.txt`).catch(() => '');
   if (/Disallow:\s*\/hospody/i.test(robots) || /Disallow:\s*\/\s*$/m.test(robots)) throw new Error('robots.txt zakazuje procházení – končím.');
-  const xml = await get(`${SITE}/sitemap.xml`);
-  let urls = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map(m => m[1]);
-  // Sitemapa může být rozdělená na víc souborů.
-  const subs = urls.filter(u => /\.xml(\?|$)/.test(u));
-  for (const s of subs) { await sleep(PAUSE_MS); urls.push(...[...(await get(s)).matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map(m => m[1])); }
-  return [...new Set(urls.map(u => u.match(/\/hospody\/([a-z0-9-]+)\/?$/)?.[1]).filter(s => s && s !== 'mesto'))];
+  let urls = [];
+  // 1) Sitemapa (když ji web má).
+  try {
+    const xml = await get(`${SITE}/sitemap.xml`);
+    urls = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map(m => m[1]);
+    const subs = urls.filter(u => /\.xml(\?|$)/.test(u));
+    for (const s of subs) { await sleep(PAUSE_MS); urls.push(...[...(await get(s)).matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map(m => m[1])); }
+  } catch (e) { console.log(`Sitemapa není (${e.message}) – projdu seznam měst.`); }
+  const fromUrls = list => list.map(u => u.match(/\/hospody\/([a-z0-9-]+)\/?(?:["'?#]|$)/)?.[1]).filter(s => s && s !== 'mesto');
+  let slugs = fromUrls(urls);
+  // 2) Záloha: stránka „Kde hrajeme“ → všechna města → odkazy na podniky.
+  if (!slugs.length) {
+    const hrefs = html => [...html.matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+    const index = await get(`${SITE}/hospody`);
+    const cities = [...new Set(hrefs(index).map(h => h.match(/\/hospody\/mesto\/([a-z0-9-]+)/)?.[1]).filter(Boolean))];
+    console.log(`Měst: ${cities.length}`);
+    for (const c of cities) {
+      await sleep(PAUSE_MS);
+      try { slugs.push(...fromUrls(hrefs(await get(`${SITE}/hospody/mesto/${c}`)).map(h => h + '"'))); } catch (e) { console.warn('!', c, e.message); }
+    }
+  }
+  return [...new Set(slugs)];
 }
 
 // --- 3) Detail podniku ---
