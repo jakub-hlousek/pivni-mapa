@@ -31,5 +31,10 @@ jobs:
               const ms = k => a[k]?.numericValue != null ? (a[k].numericValue / 1000).toFixed(2) + " s" : "–";
               console.log(`RESULT ${f}: výkon ${Math.round(c.performance.score * 100)} | přístupnost ${Math.round(c.accessibility.score * 100)} | postupy ${Math.round(c["best-practices"].score * 100)} | SEO ${Math.round(c.seo.score * 100)} | FCP ${ms("first-contentful-paint")} | LCP ${ms("largest-contentful-paint")} | TBT ${Math.round(a["total-blocking-time"].numericValue)} ms | CLS ${a["cumulative-layout-shift"].numericValue.toFixed(3)} | přeneseno ${Math.round(a["total-byte-weight"].numericValue / 1024)} kB`);
               const bad = Object.values(a).filter(x => x.score !== null && x.score < 0.9 && x.scoreDisplayMode !== "informative" && x.scoreDisplayMode !== "notApplicable" && x.scoreDisplayMode !== "manual").map(x => `${x.id} (${x.displayValue || x.score})`);
-              if (f === "lh-1.json") console.log("TODO " + bad.join(" ; "));
+              if (f === "lh-1.json") {
+                console.log("TODO " + bad.join(" ; "));
+                const det = id => (a[id]?.details?.items || []).flatMap(x => x.items || [x]).slice(0, 6)
+                  .map(x => (x.node?.snippet || x.url || x.node?.selector || JSON.stringify(x).slice(0, 160))).join(" | ");
+                for (const id of ["largest-contentful-paint-element", "layout-shifts", "render-blocking-resources", "aria-dialog-name", "bootup-time", "third-party-summary"]) console.log(`DETAIL ${id}: ${det(id)}`);
+              }
             }'
