@@ -1444,3 +1444,6 @@ button.brand:active { transform: scale(.88) rotate(-6deg); }
 .modbox { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; }
 .modbox summary { cursor: pointer; font-weight: 700; font-size: 14px; }
 .modbox textarea { margin-top: 8px; font-family: ui-monospace, monospace; font-size: 13px; }
+.tap__web.is-stale { background: color-mix(in srgb, #E5484D 14%, var(--surface)); color: #B4232A; }
+.autobox { display: grid; gap: 6px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
+.autobox .fine { margin: 0; }

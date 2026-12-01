@@ -420,7 +420,8 @@ function enterApp() {
   }
   store.onPubs(list => {
     const first = state.pubs === null;
-    state.pubs = list;
+    state.rawPubs = list;
+    state.pubs = withAutoData(list);
     render();
     if (first) { fitToPubs(); loadNearby(); } else renderNearby();
     if (state.openId) renderDetail();
@@ -432,6 +433,8 @@ function enterApp() {
   store.onPresence?.(list => { state.presence = new Map(list.map(x => [x.id, x.at || 0])); renderPresence(); });
   presenceTick = setInterval(renderPresence, 30000);
   maybeStartTour();
+  loadAutoData(true);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadAutoData(); });
   if (isGuest()) { renderChips(); return; }
   // Správce webu (truffyx) je vždy Majitel – a tím i Chábr.
   if (isAdmin() && state.profile && state.profile.role !== 'owner') {
@@ -1118,10 +1121,60 @@ function cardBadges(p) {
 const DAYS = ['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'];
 const DAYS_FULL = ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'];
 const DAYS_IN = ['v neděli', 'v pondělí', 'v úterý', 've středu', 've čtvrtek', 'v pátek', 'v sobotu'];
+/* ---------- Data, která se aktualizují sama ----------
+   quiz.json a web-prices.json každý den přepisuje GitHub Actions (scripts/). Appka je načte
+   při startu a vždy, když se vrátí na popředí, a přimíchá je k hospodám – nic se kvůli tomu
+   nezapisuje do databáze. Co zadala parta, má vždy přednost. */
+const AUTO = { quiz: null, prices: null, at: 0 };
+async function loadAutoData(force) {
+  if (!force && Date.now() - AUTO.at < 10 * 60000) return;
+  AUTO.at = Date.now();
+  const get = f => fetch(f, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  const [quiz, prices] = await Promise.all([get('quiz.json'), get('web-prices.json')]);
+  if (quiz) AUTO.quiz = quiz;
+  if (prices) AUTO.prices = prices;
+  if (state.rawPubs) {
+    state.pubs = withAutoData(state.rawPubs);
+    render();
+    if (state.openId) renderDetail();
+  }
+}
+function autoQuizFor(p) {
+  const venues = AUTO.quiz?.venues || [];
+  const kw = keyWords(p.name);
+  const mine = venues.filter(v => v.pubId === p.id
+    || (!v.pubId && distance(p, v) <= 150 && kw.length && kw.every(w => norm(v.name + ' ' + v.slug).includes(w))));
+  if (!mine.length) return undefined;
+  const days = [...new Set(mine.map(v => v.day))];
+  const pick = mine.find(v => v.day === new Date().getDay()) || mine[0];
+  return { days, time: pick.time || '', slug: pick.slug, auto: true, updated: AUTO.quiz.updated };
+}
+function withAutoData(list) {
+  const prices = AUTO.prices?.pubs || [];
+  return list.map(p => {
+    let out = p;
+    // Kvíz: zadaný partou (i „není“ = null) > automatický z hospodskykviz.cz.
+    if (!('quiz' in p)) { const q = autoQuizFor(p); if (q) out = { ...out, quiz: q, quizAuto: true }; }
+    // Ceny z webů: jen doplní piva, která parta nezadala; u starších z webu převezme aktuální stav kontroly.
+    const w = prices.find(x => new RegExp(x.match, 'i').test(norm(p.name)) || new RegExp(x.match, 'i').test(p.name));
+    if (w) {
+      const key = t => brandOf(t.beer).toLowerCase() + '|' + t.size;
+      const taps = [...(out.taps || [])].map(t => {
+        const fromWeb = t.web && (w.taps || []).find(x => key(x) === key(t));
+        return fromWeb ? { ...t, price: fromWeb.price, src: w.src, stale: !!w.stale && (w.missing || []).includes(fromWeb.beer) } : t;
+      });
+      const have = new Set(taps.map(key));
+      for (const t of w.taps || []) if (!have.has(key(t))) taps.push({ beer: t.beer, size: t.size, price: t.price, at: Date.parse(w.checked) || 0, web: true, src: w.src, stale: !!w.stale && (w.missing || []).includes(t.beer) });
+      out = { ...out, taps };
+    }
+    return out;
+  });
+}
+
 function quizOf(p) {
-  // Kvíz zadaný partou má přednost; když u hospody nic není, použije se známý termín z hospodskykviz.cz.
+  // Kvíz zadaný partou má přednost; jinak automatický rozpis z hospodskykviz.cz (quiz.json).
   // (quiz: null = někdo kvíz v editoru vědomě odškrtl → nic.)
-  const q = p && 'quiz' in p ? p.quiz : KNOWN_QUIZ.find(k => k.match.test(p?.name || ''))?.quiz;
+  const q = p?.quiz;
   if (!q || !Array.isArray(q.days) || !q.days.length) return null;
   return { days: q.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6), time: /^\d{1,2}:\d{2}$/.test(q.time || '') ? q.time : '', slug: /^[a-z0-9-]{1,90}$/.test(q.slug || '') ? q.slug : '' };
 }
@@ -1134,17 +1187,11 @@ function quizHtml(p) {
   const today = quizToday(p);
   return `<div class="quizbar${today ? ' quizbar--today' : ''}">
     <span class="quizbar__icon">🧠</span>
-    <span class="quizbar__txt"><b>Hospodský kvíz${today ? ' dnes!' : ''}</b><small>Každý týden: ${esc([...q.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DAYS_FULL[d]).join(' a '))}${q.time ? ' od ' + esc(q.time) : ''}</small></span>
+    <span class="quizbar__txt"><b>Hospodský kvíz${today ? ' dnes!' : ''}</b><small>Každý týden: ${esc([...q.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(d => DAYS_FULL[d]).join(' a '))}${q.time ? ' od ' + esc(q.time) : ''}${p.quizAuto ? ' · rozpis se aktualizuje sám' : ''}</small></span>
     <a class="btn btn--ghost btn--sm" href="${esc(quizUrl(q))}" target="_blank" rel="noopener">Rezervace ↗</a>
     <button class="btn btn--sm" data-act="quizteam">Sehnat tým</button>
   </div>`;
 }
-// Tři podniky z naší mapy, kde se Hospodský kvíz hraje (podle hospodskykviz.cz, listopad 2026).
-const KNOWN_QUIZ = [
-  { match: /na plech/i, quiz: { days: [2, 4], time: '19:00', slug: 'pub-na-plech-ut-zizkov' } },
-  { match: /srdcovka u drsnejch/i, quiz: { days: [0], time: '19:00', slug: 'srdcovka-u-drsnejch-stodulky' } },
-  { match: /churchill/i, quiz: { days: [5], time: '18:00', slug: 'turnovska-pivnice-churchill-vinohrady' } },
-];
 
 /* ---------- Akce: svolej partu ---------- */
 const EVENT_TYPES = { beer: { icon: '🍺', label: 'Jdeme na pivo' }, quiz: { icon: '🧠', label: 'Kvíz' }, other: { icon: '🎉', label: 'Jiné' } };
@@ -1990,7 +2037,7 @@ function tapHtml(t) {
     ? `<span class="tap__old" title="Cena z roku ${new Date(t.at).getFullYear()}, stojí za ověření">${new Date(t.at).getFullYear()}</span>` : '';
   // Cena z internetu: označená „neověřeno“, dokud ji někdo z party nepotvrdí svým jménem.
   const src = typeof t.src === 'string' && /^https:\/\//.test(t.src) ? t.src : '';
-  const web = t.web ? `<span class="tap__web" title="Cena dohledaná na internetu, nikdo z party ji zatím nepotvrdil">neověřeno${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">zdroj</a>` : ''}</span>` : '';
+  const web = t.web ? `<span class="tap__web${t.stale ? ' is-stale' : ''}" title="${t.stale ? 'Při poslední kontrole cena na webu hospody nesouhlasila – mohla se změnit' : 'Cena z webu hospody, nikdo z party ji zatím nepotvrdil'}">${t.stale ? '⚠️ na webu se změnila?' : 'neověřeno'}${src ? ` · <a href="${esc(src)}" target="_blank" rel="noopener">zdroj</a>` : ''}</span>` : '';
   return `<div class="tap${t.web ? ' tap--web' : ''}"><span class="tap__beer">${esc(t.beer)}${old}${web}</span><span class="tap__size">${fmtSize(t.size)}</span><span class="tap__price">${Math.round(t.price)} Kč</span></div>`;
 }
 
@@ -3943,7 +3990,11 @@ function renderAdmin() {
   } else {
     body = `<div class="stack">
       <button class="btn btn--ghost" data-admin="check">Zkontrolovat polohy hospod (OpenStreetMap)</button>
-      <button class="btn btn--ghost" data-admin="webprices">🌐 Doplnit ceny z webů hospod (neověřené)</button>
+      <div class="autobox">
+        <b>🤖 Automatické aktualizace</b>
+        <p class="fine">Každý den ráno se samy obnoví <b>hospodské kvízy</b> (${(AUTO.quiz?.venues || []).length} ${plural((AUTO.quiz?.venues || []).length, 'termín', 'termíny', 'termínů')}, poslední změna ${esc(AUTO.quiz?.updated || '–')}) a zkontrolují <b>ceny z webů hospod</b> (${(AUTO.prices?.pubs || []).length} ${plural((AUTO.prices?.pubs || []).length, 'hospoda', 'hospody', 'hospod')}${(AUTO.prices?.pubs || []).some(x => x.stale) ? `, ⚠️ nesedí: ${esc(AUTO.prices.pubs.filter(x => x.stale).map(x => x.match).join(', '))}` : ''}). Běh najdeš na GitHubu v záložce Actions.</p>
+        <div class="row row--wrap"><button class="btn btn--sm btn--ghost" data-admin="autosync">Načíst nejnovější teď</button><a class="btn btn--sm btn--ghost" href="https://github.com/jakub-hlousek/pivni-mapa/actions" target="_blank" rel="noopener">GitHub Actions ↗</a></div>
+      </div>
       <details class="modbox">
         <summary>🛡️ Hlídání komentářů <span class="muted">(${blockWords().length} výrazů)</span></summary>
         <p class="fine">Komentáře s těmito výrazy se neodešlou (hlídá to appka i databáze). Jeden výraz na řádek. <b>slovo</b> = celé slovo, <b>slovo*</b> = všechno, co tak začíná, víc slov = fráze. Běžné nadávky jako „vole“ sem nepatří.</p>
@@ -3952,7 +4003,6 @@ function renderAdmin() {
         <p class="fine" id="modTestOut"></p>
         <button class="btn btn--sm" data-admin="modsave">Uložit seznam</button>
       </details>
-      <button class="btn btn--ghost" data-admin="quizfill">🧠 Doplnit Hospodský kvíz u známých hospod (${(state.pubs || []).filter(p => !quizOf(p) && KNOWN_QUIZ.some(k => k.match.test(p.name))).length})</button>
       <a class="btn btn--ghost" href="import.html">Stránka pro import hospod</a>
       <p class="fine">Přihlásit se může kdokoli s Google účtem. Nové lidi najdeš v Lidé → Ke schválení: Chábra necháš, ostatní vyhodíš. Vyhozený už nic nepřidá, neohodnotí ani nenapíše (hlídá to databáze).</p>
     </div>`;
@@ -4027,35 +4077,7 @@ async function adminAction(btn) {
       toast(`Uloženo: ${words.length} hlídaných výrazů.`);
       return;
     }
-    if (act === 'webprices') {
-      // Ceny z oficiálních webů hospod (web-prices.json). Jen doplní piva, která v hospodě chybí;
-      // co zadala parta, se nepřepisuje. Vše se značkou „neověřeno“ a odkazem na zdroj.
-      let data;
-      try { data = await (await fetch('web-prices.json?t=' + Date.now(), { cache: 'no-store' })).json(); } catch { toast('Soubor s cenami se nepodařilo načíst.'); return; }
-      const done = [];
-      for (const w of data.pubs || []) {
-        const re = new RegExp(w.match, 'i');
-        const p = (state.pubs || []).find(x => re.test(norm(x.name)) || re.test(x.name));
-        if (!p) continue;
-        const have = new Set((p.taps || []).map(t => brandOf(t.beer).toLowerCase() + '|' + t.size));
-        const at = Date.parse(w.checked) || Date.now();
-        const add = (w.taps || []).filter(t => !have.has(brandOf(t.beer).toLowerCase() + '|' + t.size))
-          .map(t => ({ beer: t.beer, size: t.size, price: t.price, at, web: true, src: w.src }));
-        if (!add.length) continue;
-        await store.updatePub(p.id, { taps: [...(p.taps || []), ...add].slice(0, 30) });
-        done.push(`${p.name} (+${add.length})`);
-      }
-      toast(done.length ? `Doplněno: ${done.join(', ')}` : 'Nic nového k doplnění.');
-      renderAdmin();
-      return;
-    }
-    if (act === 'quizfill') {
-      const todo = (state.pubs || []).map(p => ({ p, k: KNOWN_QUIZ.find(k => k.match.test(p.name)) })).filter(x => x.k && !quizOf(x.p));
-      for (const { p, k } of todo) await store.updatePub(p.id, { quiz: k.quiz });
-      toast(todo.length ? `Kvíz doplněn u ${todo.length} ${plural(todo.length, 'hospody', 'hospod', 'hospod')}: ${todo.map(x => x.p.name).join(', ')}` : 'Nic k doplnění.');
-      renderAdmin();
-      return;
-    }
+    if (act === 'autosync') { await loadAutoData(true); toast('Načteno nejnovější: kvízy a ceny z webů.'); renderAdmin(); return; }
     toast('Hotovo.');
   } catch (err) { fail(err); }
 }

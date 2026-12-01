@@ -1,0 +1,40 @@
+name: Automatická aktualizace (kvízy a ceny z webů)
+
+on:
+  schedule:
+    - cron: '23 3 * * *'   # každý den ve 4:23 / 5:23 českého času
+  workflow_dispatch: {}     # jde spustit i ručně v záložce Actions
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Hospodské kvízy
+        run: node scripts/sync-quizzes.mjs
+        continue-on-error: true
+      - name: Ceny z webů hospod
+        run: node scripts/check-web-prices.mjs
+        continue-on-error: true
+      - name: Uložit změny
+        run: |
+          if git diff --quiet -- quiz.json web-prices.json; then
+            echo "Nic nového."
+            exit 0
+          fi
+          git config user.name "zaplout-bot"
+          git config user.email "zaplout-bot@users.noreply.github.com"
+          git add quiz.json web-prices.json
+          git commit -m "Automatická aktualizace: kvízy a ceny z webů"
+          git push

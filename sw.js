@@ -1,6 +1,6 @@
 /*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
 // Zaplout – service worker: rychlé načtení a provoz bez signálu.
-const VERSION = 'pm-54';
+const VERSION = 'pm-55';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const TILES = 'pm-tiles'; // mapové dlaždice přežívají aktualizace aplikace
@@ -9,8 +9,8 @@ const MAX_TILES = 1500; // zhruba Praha a okolí v detailu, desítky MB
 const PRECACHE = [
   './',
   'index.html',
-  'styles.css?v=42',
-  'app.js?v=48',
+  'styles.css?v=43',
+  'app.js?v=49',
   'store.js?v=18',
   'firebase-config.js?v=5',
   'manifest.webmanifest',
@@ -72,6 +72,16 @@ self.addEventListener('fetch', e => {
       caches.open(SHELL).then(c => c.put('index.html', res.clone()));
       return res;
     }).catch(async () => (await caches.match('index.html')) || (await caches.match('./'))));
+    return;
+  }
+
+  // Data, která se aktualizují automaticky (kvízy, ceny z webů): nejdřív síť, offline z mezipaměti.
+  if (url.origin === location.origin && /\.json$/.test(url.pathname) && !/manifest/.test(url.pathname)) {
+    const key = url.origin + url.pathname;
+    e.respondWith(fetch(req, { cache: 'no-store' }).then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put(key, copy)); }
+      return res;
+    }).catch(async () => (await caches.match(key)) || Response.error()));
     return;
   }
 
