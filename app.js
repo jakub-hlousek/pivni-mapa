@@ -187,6 +187,10 @@ const state = {
   placing: null, started: false, mapReady: false, firstFix: true, pendingDeepLink: null,
 };
 let store, map, meMarker, peek;
+let storeReady;
+const storeP = new Promise(r => { storeReady = r; });
+const SEEN_KEY = 'zaplout-signed-in';
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 
 /* ---------- Hlášení chyb pro správce ----------
    Když appka někomu spadne, uloží se krátký záznam (text chyby, verze, prohlížeč a systém) –
@@ -399,12 +403,17 @@ async function boot() {
   initChipScroll();
   bindUi();
   initSheet();
+  // Rychlé první vykreslení: kdo tu ještě nebyl přihlášený, vidí úvod hned – nečeká na databázi.
+  if (!isDemo && !lsGet(SEEN_KEY)) show('login');
+  const mlcss = $('#mlcss');
+  if (mlcss) mlcss.rel = 'stylesheet';
   initMap();
   locate(false);
   if (!isDemo) loadPubSnapshot();
 
   try {
     store = await createStore();
+    storeReady(store);
   } catch (err) {
     fail(err);
     return;
@@ -415,6 +424,7 @@ async function boot() {
     // Změna účtu za běhu (host → přihlášení, odhlášení): čistý start.
     if (state.started && state.user?.uid !== user?.uid) { location.reload(); return; }
     state.user = user;
+    try { user ? localStorage.setItem(SEEN_KEY, '1') : localStorage.removeItem(SEEN_KEY); } catch { /* nic */ }
     if (!user) { show('login'); return; }
     if (user.guest) { state.profile = null; enterApp(); return; }
     if (await store.isBanned(user.uid)) { user.banned = true; state.profile = null; enterApp(); return; }
@@ -4479,7 +4489,7 @@ function bindPages() {
 }
 
 function bindUi() {
-  $('#loginBtn').onclick = () => store?.signIn().catch(fail);
+  $('#loginBtn').onclick = () => storeP.then(s => s.signIn()).catch(fail);
   $('#logoutBtn').onclick = () => { closeProfileMenu(); store.signOut().catch(fail); };
   $('#installBtn').onclick = async () => {
     const pr = state.installPrompt;
@@ -4505,7 +4515,7 @@ function bindUi() {
   };
   $('#checker').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal('checker'); });
   $('#meBtn').onclick = e => { e.stopPropagation(); if (needAccount('me')) return; $('#profileMenu').hidden ? openProfileMenu() : closeProfileMenu(); };
-  $('#guestBtn').onclick = () => store?.signInGuest().catch(fail);
+  $('#guestBtn').onclick = () => storeP.then(s => s.signInGuest()).catch(fail);
   $('#guestBar').onclick = () => needAccount();
   $('#ggLogin').onclick = () => { closeModal('guestGate'); store.signIn().catch(fail); };
   $('#ggLeave').onclick = () => { closeModal('guestGate'); store.signOut().catch(fail); };

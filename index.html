@@ -36,6 +36,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Zaplout">
   <link rel="manifest" href="manifest.webmanifest">
+  <script src="boot.js?v=1"></script>
   <!-- Strukturovaný popis pro vyhledávače a AI asistenty -->
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Zaplout","alternateName":"Zaplout · pivní mapa od chábrů","url":"https://jakub-hlousek.github.io/pivni-mapa/","applicationCategory":"LifestyleApplication","operatingSystem":"Web, iOS, Android","inLanguage":"cs","description":"Mapa hospod s cenami piva ověřenými partou, hospodskými kvízy a akcemi, kde se lidi potkávají naživo.","offers":{"@type":"Offer","price":"0","priceCurrency":"CZK"},"author":{"@type":"Person","name":"truffyx (Jakub Hloušek)"},"copyrightYear":2026}</script>
   <link rel="icon" href="icon-small.svg" type="image/svg+xml">
@@ -45,13 +46,14 @@
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+  <!-- Styl mapy neblokuje první vykreslení: stáhne se hned, zapne ho app.js (mapa se stejně ukáže až po načtení). -->
+  <link rel="preload" as="style" id="mlcss" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
   <link rel="preload" href="https://tiles.openfreemap.org/styles/liberty" as="fetch" crossorigin>
   <!-- Databáze a přihlášení: navázat spojení hned, ne až po stažení aplikace -->
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="modulepreload" href="store.js?v=19">
-  <link rel="stylesheet" href="styles.css?v=48">
+  <link rel="stylesheet" href="styles.css?v=49">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="79"></div>
@@ -275,7 +277,7 @@
   <!-- Potvrzení (místo systémového confirm) -->
   <div class="modal" id="confirm">
     <div class="modal__backdrop" data-close></div>
-    <div class="modal__card modal__card--sm" role="alertdialog" aria-modal="true">
+    <div class="modal__card modal__card--sm" role="alertdialog" aria-modal="true" aria-labelledby="cfText">
       <h3 class="h-sub" id="cfText"></h3>
       <p class="muted" id="cfSub" hidden style="margin:-8px 0 0"></p>
       <div class="row">
@@ -297,12 +299,12 @@
   <!-- Prohlížeč fotek -->
   <div class="modal modal--lightbox" id="lightbox">
     <div class="modal__backdrop" data-close></div>
-    <figure class="lb" role="dialog" aria-modal="true" aria-label="Fotka">
-      <img id="lbImg" alt="Fotka hospody">
+    <div class="lb" role="dialog" aria-modal="true" aria-label="Fotka">
+      <img id="lbImg" alt="Fotka hospody" width="1400" height="1050">
       <button class="iconbtn lb__nav lb__prev" id="lbPrev" aria-label="Předchozí">‹</button>
       <button class="iconbtn lb__nav lb__next" id="lbNext" aria-label="Další">›</button>
-      <figcaption class="lb__bar"><span id="lbMeta"></span><button class="linkbtn danger" id="lbDel" hidden>Smazat</button><button class="iconbtn" data-close data-autofocus aria-label="Zavřít">✕</button></figcaption>
-    </figure>
+      <div class="lb__bar"><span id="lbMeta"></span><button class="linkbtn danger" id="lbDel" hidden>Smazat</button><button class="iconbtn" data-close data-autofocus aria-label="Zavřít">✕</button></div>
+    </div>
   </div>
 
   <!-- Filtry a řazení -->
@@ -364,6 +366,6 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=57"></script>
+  <script type="module" src="app.js?v=58"></script>
 </body>
 </html>
