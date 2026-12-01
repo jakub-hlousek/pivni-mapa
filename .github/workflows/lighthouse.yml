@@ -1,0 +1,35 @@
+name: Měření rychlosti na mobilu (Lighthouse)
+
+# Ručně spustitelné měření živého webu jako na průměrném Androidu na pomalých mobilních datech
+# (výchozí mobilní profil Lighthouse: zpomalený procesor a „slow 4G“).
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Lighthouse (mobil, 3 běhy)
+        run: |
+          npm install -g lighthouse@12
+          for i in 1 2 3; do
+            lighthouse "https://jakub-hlousek.github.io/pivni-mapa/?lh=$i" --form-factor=mobile --quiet \
+              --chrome-flags="--headless=new --no-sandbox" --only-categories=performance,accessibility,best-practices,seo \
+              --output=json --output-path="lh-$i.json" || true
+          done
+          node -e '
+            const fs = require("fs");
+            for (const f of fs.readdirSync(".").filter(f => /^lh-\d\.json$/.test(f))) {
+              const r = JSON.parse(fs.readFileSync(f, "utf8")), a = r.audits, c = r.categories;
+              const ms = k => a[k]?.numericValue != null ? (a[k].numericValue / 1000).toFixed(2) + " s" : "–";
+              console.log(`RESULT ${f}: výkon ${Math.round(c.performance.score * 100)} | přístupnost ${Math.round(c.accessibility.score * 100)} | postupy ${Math.round(c["best-practices"].score * 100)} | SEO ${Math.round(c.seo.score * 100)} | FCP ${ms("first-contentful-paint")} | LCP ${ms("largest-contentful-paint")} | TBT ${Math.round(a["total-blocking-time"].numericValue)} ms | CLS ${a["cumulative-layout-shift"].numericValue.toFixed(3)} | přeneseno ${Math.round(a["total-byte-weight"].numericValue / 1024)} kB`);
+              const bad = Object.values(a).filter(x => x.score !== null && x.score < 0.9 && x.scoreDisplayMode !== "informative" && x.scoreDisplayMode !== "notApplicable" && x.scoreDisplayMode !== "manual").map(x => `${x.id} (${x.displayValue || x.score})`);
+              if (f === "lh-1.json") console.log("TODO " + bad.join(" ; "));
+            }'

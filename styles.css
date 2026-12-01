@@ -1466,3 +1466,5 @@ button.brand:active { transform: scale(.88) rotate(-6deg); }
 .errlist b { font-size: 13px; word-break: break-word; }
 .errlist small { color: var(--ink-2); font-size: 12px; }
 .errlist code { font-size: 11px; word-break: break-all; }
+.addhere .maplibregl-popup-content { padding: 6px; }
+.addhere .maplibregl-popup-content { min-width: 0; }

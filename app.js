@@ -670,9 +670,35 @@ function initMap() {
       } catch { map.easeTo({ center: f.geometry.coordinates, zoom: map.getZoom() + 2 }); }
       return;
     }
+    if (pressT.fired) { pressT.fired = false; return; }
     if (f) openDetail(f.properties.id);
     else if (state.openId && !isDesktop()) setSnap('peek');
   });
+
+  // Podržení prstu na mapě (na počítači pravé tlačítko) = „Přidat hospodu sem?“
+  const pressT = { id: 0, x: 0, y: 0, fired: false };
+  const offerAddHere = e => {
+    if (!e.lngLat || pick(e) || document.body.classList.contains('placing')) return;
+    pressT.fired = true;
+    haptic(15);
+    const { lng, lat } = e.lngLat;
+    state.addHere?.remove();
+    state.addHere = new maplibregl.Popup({ closeButton: false, className: 'peek addhere', offset: 8 })
+      .setLngLat([lng, lat])
+      .setHTML(`<button class="btn btn--sm" data-addhere="${lat.toFixed(6)},${lng.toFixed(6)}">＋ Přidat hospodu sem</button>`)
+      .addTo(map);
+    setTimeout(() => { pressT.fired = false; }, 600);
+  };
+  map.on('contextmenu', e => { e.preventDefault?.(); offerAddHere(e); });
+  map.on('touchstart', e => {
+    clearTimeout(pressT.id);
+    if (e.originalEvent.touches.length !== 1) return;
+    pressT.x = e.point.x; pressT.y = e.point.y;
+    pressT.id = setTimeout(() => offerAddHere(e), 550);
+  });
+  map.on('touchmove', e => { if (Math.hypot(e.point.x - pressT.x, e.point.y - pressT.y) > 10) clearTimeout(pressT.id); });
+  map.on('touchend', () => clearTimeout(pressT.id));
+  map.on('movestart', () => clearTimeout(pressT.id));
 
   // Na dobrém připojení si v klidu stáhnout okolí, ať mapa jede i v hospodě bez signálu.
   map.on('moveend', debounce(prefetchTiles, 2500));
@@ -1802,6 +1828,7 @@ function initSheet() {
       onHandle: !!e.target.closest('.sheet__grip, .view__head, .view__bar'),
       onField: !!e.target.closest('input, textarea, select'),
       edge: touch.clientX < 28 && $('#views').dataset.view === 'detail',
+      snap0: sheet.dataset.snap,
     };
   }, { passive: true });
 
@@ -1852,6 +1879,13 @@ function initSheet() {
     document.body.classList.remove('dragging');
     if (cur.mode === 'sheet') {
       const y = sheetGeo.y;
+      // Detail stažený úplně dolů (z nejnižší polohy ještě kus níž) = zavřít hospodu.
+      if ($('#views').dataset.view === 'detail' && cur.snap0 === 'peek' && (y > snapY('peek') + 48 || cur.vy > 0.5)) {
+        haptic(6);
+        closeDetail();
+        setSnap('peek');
+        return;
+      }
       let snap;
       if (Math.abs(cur.vy) > 0.4) {
         snap = cur.vy > 0
@@ -1895,8 +1929,10 @@ function initSheet() {
    ========================================================= */
 // Plynulý přechod: název hospody „přeletí“ z karty do nadpisu detailu (View Transitions API).
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Slabší telefon nebo úsporný režim dat: animace vynecháme, ať nic necuká.
+const lowEnd = () => (navigator.hardwareConcurrency || 4) < 4 || (navigator.deviceMemory && navigator.deviceMemory < 3) || !!navigator.connection?.saveData;
 function morph(fromEl, update, toEl) {
-  if (!document.startViewTransition || reduceMotion() || !isDesktop() || !fromEl || !fromEl.isConnected) { update(); return; }
+  if (!document.startViewTransition || reduceMotion() || (!isDesktop() && lowEnd()) || !fromEl || !fromEl.isConnected) { update(); return; }
   const views = $('#views');
   fromEl.style.viewTransitionName = 'pub-name';
   views.classList.add('instant');
@@ -3939,6 +3975,15 @@ function openLegal() {
   $('#pageBody').scrollTop = 0;
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-legal]')) openLegal(); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-addhere]');
+  if (!b) return;
+  state.addHere?.remove();
+  state.addHere = null;
+  if (needAccount('add')) return;
+  const [lat, lng] = b.dataset.addhere.split(',').map(Number);
+  if (Number.isFinite(lat) && Number.isFinite(lng)) openEditor(null, { lat, lng });
+});
 
 // Fotka z webu, která se nenačte (smazaná, blokovaná), se prostě schová.
 document.addEventListener('error', e => {
