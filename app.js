@@ -407,6 +407,7 @@ async function boot() {
   if (!isDemo && !lsGet(SEEN_KEY)) show('login');
   const mlcss = $('#mlcss');
   if (mlcss) mlcss.rel = 'stylesheet';
+  try { await loadMapLib(); } catch (err) { console.error(err); toast('Mapu se nepodařilo načíst. Zkus obnovit stránku.'); return; }
   initMap();
   locate(false);
   if (!isDemo) loadPubSnapshot();
@@ -606,6 +607,20 @@ function savedCamera() {
 /* Rychlý start: robot každý den připraví pubs.json (snímek hospod), takže seznam a mapa
    naskočí hned – ještě než se připojí databáze. Živá data z databáze ho pak přepíšou.
    Snímek zároveň říká, které hospody mají stránku s hezkým náhledem pro sdílení (h/<id>.html). */
+// Knihovna mapy: HTML ji jen přednačte, spustíme ji tady – až po prvním vykreslení stránky.
+function loadMapLib() {
+  if (window.maplibregl) return Promise.resolve();
+  const pre = $('#mljs');
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = pre?.href || 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js';
+    if (pre?.integrity) s.integrity = pre.integrity;
+    s.crossOrigin = 'anonymous';
+    s.onload = () => (window.maplibregl ? resolve() : reject(new Error('maplibre')));
+    s.onerror = () => reject(new Error('maplibre se nenačetl'));
+    document.head.append(s);
+  });
+}
 function loadPubSnapshot() {
   fetch('pubs.json', { cache: 'no-cache' })
     .then(r => (r.ok ? r.json() : null))

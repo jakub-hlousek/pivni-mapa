@@ -53,7 +53,7 @@
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="modulepreload" href="store.js?v=19">
-  <link rel="stylesheet" href="styles.css?v=49">
+  <link rel="stylesheet" href="styles.css?v=50">
 </head>
 <body data-screen="loading">
   <div class="splash" aria-hidden="true"><img src="logo-tag.svg" alt="" width="228" height="79"></div>
@@ -253,7 +253,7 @@
   <!-- Editor hospody -->
   <div class="modal" id="editor">
     <div class="modal__backdrop" data-close></div>
-    <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+    <div class="modal__card" role="dialog" aria-modal="true" aria-label="Hospoda">
       <button class="iconbtn x" data-close aria-label="Zavřít">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
@@ -277,7 +277,7 @@
   <!-- Potvrzení (místo systémového confirm) -->
   <div class="modal" id="confirm">
     <div class="modal__backdrop" data-close></div>
-    <div class="modal__card modal__card--sm" role="alertdialog" aria-modal="true" aria-labelledby="cfText">
+    <div class="modal__card modal__card--sm" role="alertdialog" aria-modal="true" aria-label="Potvrzení">
       <h3 class="h-sub" id="cfText"></h3>
       <p class="muted" id="cfSub" hidden style="margin:-8px 0 0"></p>
       <div class="row">
@@ -365,7 +365,8 @@
   <datalist id="beers"></datalist>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous" defer></script>
-  <script type="module" src="app.js?v=58"></script>
+  <!-- Knihovna mapy se stahuje hned, ale spustí ji až app.js po prvním vykreslení (rychlejší start na mobilu). -->
+  <link rel="preload" as="script" id="mljs" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" integrity="sha384-nXMl9YiLoSG5KBPTFgvxVuIqQQcqIvo0bFrvoEaGJC6r7IibIzF1S36Zbf/sKBtL" crossorigin="anonymous">
+  <script type="module" src="app.js?v=59"></script>
 </body>
 </html>

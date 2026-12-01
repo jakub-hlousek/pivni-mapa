@@ -1471,3 +1471,4 @@ button.brand:active { transform: scale(.88) rotate(-6deg); }
 /* Nový návštěvník: úvod hned (boot.js), bez čekání na appku */
 html[data-fresh] body[data-screen="loading"] #login { display: grid; }
 html[data-fresh] body[data-screen="loading"] .splash { opacity: 0; visibility: hidden; }
+html[data-fresh] body[data-screen="login"] #login { animation: none; }
