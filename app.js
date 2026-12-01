@@ -1973,7 +1973,7 @@ function renderDetail() {
 
     <div class="actions" style="grid-template-columns:repeat(${friendIds().size ? 5 : 4},1fr)">
       <a class="action action--primary" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">${ICON.route}Trasa</a>
-      <button class="action${verifiedToday ? ' done' : ''}" data-act="verify" ${verifiedToday ? 'title="Klepni znovu pro vrácení"' : ''}>${ICON.check}${verifiedToday ? 'Ověřeno' : (p.taps || []).some(t => t.web) ? 'Ověřit ceny' : 'Pořád platí'}</button>
+      <button class="action${verifiedToday ? ' done' : ''}" data-act="verify" ${verifiedToday ? 'title="Klepni znovu a vrátíš to"' : ''}>${ICON.check}${verifiedToday ? 'Ověřeno' : (p.taps || []).some(t => t.web) ? 'Ověřit ceny' : 'Pořád platí'}</button>
       <button class="action" data-act="edit">${ICON.edit}Upravit</button>
       <button class="action" data-act="share">${ICON.share}Sdílet</button>
       ${friendIds().size && canChat() ? `<button class="action" data-act="send">${ICON.chat}Poslat</button>` : ''}
@@ -3044,7 +3044,7 @@ async function doShare(kind) {
     case 'telegram': go(`https://t.me/share/url?url=${u}&text=${tx}`); break;
     case 'messenger':
       if (isMobileOS()) location.href = `fb-messenger://share/?link=${u}`;
-      else { await copyText(d.url); toast('Odkaz zkopírován – vlož ho v Messengeru.'); go('https://www.messenger.com/'); }
+      else { await copyText(d.url); toast('Odkaz zkopírován – vlož ho do Messengeru.'); go('https://www.messenger.com/'); }
       break;
     case 'instagram':
       // Instagram neumí sdílet odkaz přímo: zkopírujeme ho a otevřeme zprávy.
@@ -3096,10 +3096,10 @@ async function checkIn(pubId) {
   if (needAccount('people')) return;
   const me = state.user.uid, p = pubById(pubId);
   const audience = [...friendIds()].slice(0, 300);
-  if (!audience.length) { toast('Zatím nemáš přátele – přidej si někoho z party a pak uvidí, kde jsi.'); return; }
+  if (!audience.length) { toast('Zatím nemáš přátele – přidej si někoho z party, ať ví, kde tě najde.'); return; }
   await store.setCheckin(me, { pubId, at: Date.now(), audience });
   haptic([8, 40, 8]);
-  toast(`📍 Přátelé vidí, že jsi v ${p?.name || 'hospodě'}. Samo se to zruší za 3 h.`);
+  toast(`📍 Přátelé vidí, že jsi tady: ${p?.name || 'v hospodě'}. Samo se to zruší za 3 h.`);
 }
 async function checkOut() {
   await store.clearCheckin(state.user.uid);
@@ -3168,10 +3168,10 @@ document.addEventListener('click', async ev => {
    (ideálně s jeho pivem). Vše jen v tomto zařízení – nic se neukládá do databáze. */
 const verifiedCheapest = p => cheapest({ taps: (p.taps || []).filter(t => !t.web) });
 function cheaperNear(p, than) {
-  const mine = new Set(myBeers().map(norm));
+  const mine = new Set(myBeers().map(b => norm(brandOf(b))));
   return (state.pubs || [])
     .filter(x => x.id !== p.id && !x.closed)
-    .map(x => ({ x, c: verifiedCheapest(x), d: distance(p, x), beer: (x.taps || []).some(t => !t.web && mine.has(norm(t.beer))) }))
+    .map(x => ({ x, c: verifiedCheapest(x), d: distance(p, x), beer: (x.taps || []).some(t => !t.web && mine.has(norm(brandOf(t.beer)))) }))
     .filter(o => o.c != null && o.c < than && o.d < 2000)
     .sort((a, b) => (b.beer - a.beer) || (a.d - b.d))[0] || null;
 }
@@ -3407,7 +3407,7 @@ function friendsTabHtml() {
     ${inc.length ? `<section class="friend-req"><span class="label">Žádosti o přátelství</span>${inc.map(f => row(f.from, agoShort(f.at))).join('')}</section>` : ''}
     <section class="section section--tight whereis">
       <div class="section__head"><span class="label">Kdo kde je</span><span class="muted">${out.length ? `${out.length} venku` : ''}${online.length ? `${out.length ? ' · ' : ''}${online.length} online` : ''}</span></div>
-      ${mine ? `<div class="whereis__me">📍 Přátelé vidí, že jsi v <button class="linkbtn" data-gopub="${esc(mine.pubId)}">${esc(pubById(mine.pubId).name)}</button><button class="btn btn--sm btn--ghost" data-checkout>Odejít</button></div>` : ''}
+      ${mine ? `<div class="whereis__me">📍 Přátelé vidí, že jsi tady: <button class="linkbtn" data-gopub="${esc(mine.pubId)}">${esc(pubById(mine.pubId).name)}</button><button class="btn btn--sm btn--ghost" data-checkout>Odejít</button></div>` : ''}
       ${out.map(({ u, c }) => `<button class="whereis__row" data-gopub="${esc(c.pubId)}">
           <span class="av-wrap">${avatarHtml(u, 'avatar--sm')}${statusDot(u)}</span>
           <span><span><b>${esc(nameOf(u))}</b> je v <b>${esc(pubById(c.pubId).name)}</b></span><small>${agoShort(c.at)}${state.pos ? ' · ' + fmtDist(distance(state.pos, pubById(c.pubId))) + ' od tebe' : ''}</small></span><i>›</i>
@@ -3848,7 +3848,7 @@ function openLegal() {
     <h2 class="h-title">Autorská práva a zdroje</h2>
     <section>
       <h3>© 2026 truffyx (Jakub Hloušek)</h3>
-      <p><b>👑 Majitel a autor nápadu: truffyx (Jakub Hloušek)</b> – jediný vlastník Zaplout.</p>
+      <p><b>👑 Majitel a autor nápadu: truffyx (Jakub Hloušek)</b> – jediný vlastník Zaploutu.</p>
       <p>Kód, design, logo „zaplout“ a texty aplikace jsou autorským dílem truffyx. Autorské právo vzniká samo okamžikem vytvoření díla, bez registrace (autorský zákon č.&nbsp;121/2000&nbsp;Sb.). Kód je na GitHubu veřejně k nahlédnutí, ale <b>není volně k použití</b> – kopírovat, upravovat nebo provozovat kopii jde jen se souhlasem autora.</p>
       <p><a href="https://github.com/jakub-hlousek/pivni-mapa/blob/main/LICENSE" target="_blank" rel="noopener">Celé licenční podmínky (LICENSE) ↗</a></p>
       <p class="fine">Název „Zaplout“ není registrovaná ochranná známka.</p>
@@ -3864,7 +3864,7 @@ function openLegal() {
     </section>
     <section class="legal__collab">
       <h3>🤝 Chceš spolupracovat?</h3>
-      <p>Zaplout pro vaši partu nebo město, propojení s hospodou, pivovarem nebo akcí, nápad na funkci, pomoc s designem či vývojem – ozvi se. Než cokoli zkopíruješ nebo postavíš podobného, napiš. Většinou se dá domluvit férová spolupráce.</p>
+      <p>Zaplout pro vaši partu nebo město, propojení s hospodou, pivovarem nebo akcí, nápad na funkci, pomoc s designem či vývojem – ozvi se. Než cokoli zkopíruješ nebo postavíš něco podobného, napiš. Většinou se dá domluvit férová spolupráce.</p>
       <p><a href="https://github.com/jakub-hlousek" target="_blank" rel="noopener">Napsat truffyxovi přes GitHub ↗</a></p>
     </section>
     <section>
