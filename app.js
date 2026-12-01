@@ -1,5 +1,5 @@
 /*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
-import { createStore, isDemo } from './store.js?v=18';
+import { createStore, isDemo } from './store.js?v=19';
 
 /* =========================================================
    Nastavení
@@ -188,6 +188,34 @@ const state = {
 };
 let store, map, meMarker, peek;
 
+/* ---------- Hlášení chyb pro správce ----------
+   Když appka někomu spadne, uloží se krátký záznam (text chyby, verze, prohlížeč a systém) –
+   žádná poloha, žádný obsah. Max. 3 záznamy za návštěvu. Správce je vidí v Nástrojích. */
+const APP_V = new URL(import.meta.url).searchParams.get('v') || 'dev';
+const errBuf = [];
+let errCount = 0;
+function reportError(msg, where = '') {
+  msg = String(msg || '').trim();
+  if (!msg || errCount >= 3 || /ResizeObserver|Script error|extension:\/\/|Load failed|NetworkError|Failed to fetch/i.test(msg + ' ' + where)) return;
+  errCount++;
+  const ua = navigator.userAgent;
+  const br = /Edg\//.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /SamsungBrowser/.test(ua) ? 'Samsung' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'jiný';
+  const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Win/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'jiný';
+  const app = matchMedia('(display-mode: standalone)').matches ? ' · appka' : '';
+  errBuf.push({ msg: msg.slice(0, 300), where: String(where).replace(location.origin, '').slice(0, 200), v: APP_V.slice(0, 20), ua: `${br} · ${os}${app}`.slice(0, 40), at: Date.now() });
+  flushErrors();
+}
+function flushErrors() {
+  if (!store?.logError || !state.user?.uid) return;
+  while (errBuf.length) store.logError({ ...errBuf.shift(), by: state.user.uid });
+}
+addEventListener('error', e => reportError(e.message, e.filename ? `${e.filename}:${e.lineno}:${e.colno}` : ''));
+addEventListener('unhandledrejection', e => {
+  const r = e.reason;
+  if (r?.code) return; // chyby databáze (offline, oprávnění) řeší fail() a nejsou to pády appky
+  reportError(r?.message || String(r), String(r?.stack || '').split('\n').find(l => /\.js/.test(l))?.trim() || 'promise');
+});
+
 /* =========================================================
    Pomocníci
    ========================================================= */
@@ -373,6 +401,7 @@ async function boot() {
   initSheet();
   initMap();
   locate(false);
+  if (!isDemo) loadPubSnapshot();
 
   try {
     store = await createStore();
@@ -411,6 +440,7 @@ function enterApp() {
   renderAvatar();
   if (state.started) return;
   state.started = true;
+  flushErrors();
   renderList();
   document.body.classList.toggle('is-guest', isGuest());
   if (state.user.banned) {
@@ -419,7 +449,8 @@ function enterApp() {
     $('#guestBar b').textContent = 'Proč?';
   }
   store.onPubs(list => {
-    const first = state.pubs === null;
+    const first = state.pubs === null || state.pubsFromSnapshot;
+    state.pubsFromSnapshot = false;
     state.rawPubs = list;
     state.pubs = withAutoData(list);
     render();
@@ -561,6 +592,26 @@ function savedCamera() {
     if (c && Number.isFinite(c.lng) && Number.isFinite(c.lat) && Number.isFinite(c.zoom)) return { center: [c.lng, c.lat], zoom: c.zoom };
   } catch { /* nic */ }
   return null;
+}
+/* Rychlý start: robot každý den připraví pubs.json (snímek hospod), takže seznam a mapa
+   naskočí hned – ještě než se připojí databáze. Živá data z databáze ho pak přepíšou.
+   Snímek zároveň říká, které hospody mají stránku s hezkým náhledem pro sdílení (h/<id>.html). */
+function loadPubSnapshot() {
+  fetch('pubs.json', { cache: 'no-cache' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => {
+      if (!Array.isArray(d?.pubs)) return;
+      state.ogIds = new Set(d.pubs.map(p => p.id));
+      if (state.pubs) return;
+      state.rawPubs = d.pubs;
+      state.pubs = withAutoData(d.pubs);
+      state.pubsFromSnapshot = true;
+      try { render(); } catch (err) { console.warn(err); }
+    })
+    .catch(() => {});
+}
+function pubShareUrl(p) {
+  return state.ogIds?.has(p.id) ? new URL(`h/${p.id}.html`, location.href).href : location.origin + location.pathname + '#p=' + p.id;
 }
 function initMap() {
   const cam = savedCamera();
@@ -4100,6 +4151,11 @@ function renderAdmin() {
         <p class="fine">Každý den ráno se samy obnoví <b>hospodské kvízy</b> (${(AUTO.quiz?.venues || []).length} ${plural((AUTO.quiz?.venues || []).length, 'termín', 'termíny', 'termínů')}, poslední změna ${esc(AUTO.quiz?.updated || '–')}) a zkontrolují <b>ceny z webů hospod</b> (${(AUTO.prices?.pubs || []).length} ${plural((AUTO.prices?.pubs || []).length, 'hospoda', 'hospody', 'hospod')}${(AUTO.prices?.pubs || []).some(x => x.stale) ? `, ⚠️ nesedí: ${esc(AUTO.prices.pubs.filter(x => x.stale).map(x => x.match).join(', '))}` : ''}). Běh najdeš na GitHubu v záložce Actions.</p>
         <div class="row row--wrap"><button class="btn btn--sm btn--ghost" data-admin="autosync">Načíst nejnovější teď</button><a class="btn btn--sm btn--ghost" href="https://github.com/jakub-hlousek/pivni-mapa/actions" target="_blank" rel="noopener">GitHub Actions ↗</a></div>
       </div>
+      <details class="modbox" id="errBox">
+        <summary>🐞 Chyby v appce <span class="muted">(co komu spadlo)</span></summary>
+        <p class="fine">Když appka někomu spadne, uloží se sem krátký záznam: text chyby, verze a prohlížeč. Žádná poloha ani obsah.</p>
+        <div id="errList"><button class="btn btn--sm btn--ghost" data-admin="errload">Načíst</button></div>
+      </details>
       <details class="modbox">
         <summary>🛡️ Hlídání komentářů <span class="muted">(${blockWords().length} výrazů)</span></summary>
         <p class="fine">Komentáře s těmito výrazy se neodešlou (hlídá to appka i databáze). Jeden výraz na řádek. <b>slovo</b> = celé slovo, <b>slovo*</b> = všechno, co tak začíná, víc slov = fráze. Běžné nadávky jako „vole“ sem nepatří.</p>
@@ -4180,6 +4236,16 @@ async function adminAction(btn) {
       const words = [...new Set($('#modWords').value.split(/\n|,/).map(w => w.trim().toLowerCase()).filter(Boolean))].slice(0, 300);
       await store.saveModeration({ words, re: moderationRegex(words), at: Date.now() });
       toast(`Uloženo: ${words.length} hlídaných výrazů.`);
+      return;
+    }
+    if (act === 'errload' || act === 'errclear') {
+      const box = $('#errList');
+      let list = await store.getErrors();
+      if (act === 'errclear') { await Promise.all(list.map(x => store.deleteError(x.id))); list = []; toast('Smazáno.'); }
+      box.innerHTML = list.length
+        ? `<ul class="errlist">${list.map(x => `<li><b>${esc(x.msg)}</b><small>${esc(agoShort(x.at))} · ${esc(x.ua)} · ${esc(x.v)} · ${esc(nameOf(x.by) || 'host')}${x.where ? `<br><code>${esc(x.where)}</code>` : ''}</small></li>`).join('')}</ul>
+           <button class="btn btn--sm btn--ghost" data-admin="errclear">Smazat vše</button>`
+        : '<p class="fine">Nic nespadlo. 🍻</p>';
       return;
     }
     if (act === 'autosync') { await loadAutoData(true); toast('Načteno nejnovější: kvízy a ceny z webů.'); renderAdmin(); return; }
@@ -4658,7 +4724,7 @@ function bindUi() {
           openEditor(p);
           break;
         case 'share':
-          openShare({ title: p.name, text: `${p.name}, zaplujem? 🍺`, url: location.origin + location.pathname + '#p=' + p.id, sub: p.name });
+          openShare({ title: p.name, text: `${p.name}, zaplujem? 🍺`, url: pubShareUrl(p), sub: p.name });
           break;
         case 'send':
           openSendPub(p.id);

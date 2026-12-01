@@ -130,6 +130,13 @@ async function createFirebaseStore() {
     // Moderace: seznam zakázaných výrazů spravuje admin (vynucují ho i pravidla databáze).
     onModeration: cb => F.onSnapshot(F.doc(db, 'config', 'moderation'), s => cb(s.exists() ? s.data() : null), logErr),
     saveModeration: data => bg(F.setDoc(F.doc(db, 'config', 'moderation'), data)),
+    // Hlášení chyb pro správce (jen text chyby, verze a typ prohlížeče – žádná poloha ani obsah).
+    logError: data => F.addDoc(F.collection(db, 'errors'), data).catch(() => {}),
+    async getErrors() {
+      const s = await F.getDocs(F.query(F.collection(db, 'errors'), F.orderBy('at', 'desc'), F.limit(40)));
+      return list(s);
+    },
+    deleteError: id => bg(F.deleteDoc(F.doc(db, 'errors', id))),
 
     // „Jsem tady“: dobrovolný check-in v hospodě. Vidí ho jen přátelé (audience), sám vyprší.
     // Nikdy se neukládá poloha – jen která hospoda a kdy.
@@ -250,6 +257,9 @@ function createDemoStore() {
     async deleteComment(eventId, id) { state.comments[eventId] = (state.comments[eventId] || []).filter(c => c.id !== id); save(); },
     onModeration: cb => watch(() => cb(state.moderation || null)),
     async saveModeration(data) { state.moderation = data; save(); },
+    async logError(data) { (state.errors ||= []).unshift({ id: newId(), ...data }); state.errors.length = Math.min(state.errors.length, 40); save(); },
+    async getErrors() { return [...(state.errors || [])]; },
+    async deleteError(id) { state.errors = (state.errors || []).filter(x => x.id !== id); save(); },
     onCheckins: (uid, cb) => watch(() => cb(Object.entries(state.checkins ||= {}).map(([id, c]) => ({ id, ...c })).filter(c => c.id === uid || c.audience?.includes(uid)))),
     async setCheckin(uid, data) { (state.checkins ||= {})[uid] = data; save(); },
     async clearCheckin(uid) { delete (state.checkins ||= {})[uid]; save(); },

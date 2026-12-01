@@ -1,6 +1,6 @@
 /*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
 // Zaplout – service worker: rychlé načtení a provoz bez signálu.
-const VERSION = 'pm-61';
+const VERSION = 'pm-62';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const TILES = 'pm-tiles'; // mapové dlaždice přežívají aktualizace aplikace
@@ -9,9 +9,9 @@ const MAX_TILES = 1500; // zhruba Praha a okolí v detailu, desítky MB
 const PRECACHE = [
   './',
   'index.html',
-  'styles.css?v=46',
-  'app.js?v=55',
-  'store.js?v=18',
+  'styles.css?v=47',
+  'app.js?v=56',
+  'store.js?v=19',
   'firebase-config.js?v=5',
   'manifest.webmanifest',
   'icon.svg',

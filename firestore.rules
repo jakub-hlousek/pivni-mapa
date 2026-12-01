@@ -249,6 +249,18 @@ service cloud.firestore {
         && request.resource.data.words is list && request.resource.data.words.size() <= 300
         && request.resource.data.re is string && request.resource.data.re.size() <= 8000;
     }
+    // Hlášení chyb z appky: zapsat smí kdokoli přihlášený (jen krátký text), číst a mazat jen správce.
+    match /errors/{id} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['msg', 'where', 'v', 'ua', 'at', 'by'])
+        && request.resource.data.msg is string && request.resource.data.msg.size() <= 300
+        && request.resource.data.where is string && request.resource.data.where.size() <= 200
+        && request.resource.data.v is string && request.resource.data.v.size() <= 20
+        && request.resource.data.ua is string && request.resource.data.ua.size() <= 40
+        && request.resource.data.at is int
+        && request.resource.data.by == request.auth.uid;
+      allow read, delete: if admin();
+    }
     function cleanText(t) {
       return !exists(/databases/$(database)/documents/config/moderation)
         || !t.lower().matches(get(/databases/$(database)/documents/config/moderation).data.re);

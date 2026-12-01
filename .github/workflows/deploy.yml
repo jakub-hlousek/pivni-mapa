@@ -1,0 +1,63 @@
+name: Nasazení webu (zrychlená verze)
+
+# Sestaví web (zmenšený kód, písmo u nás, snímek hospod, náhledy pro sdílení) a nasadí na GitHub Pages.
+# Běží po každé změně v repozitáři, po ranní automatické aktualizaci a jde spustit i ručně.
+# Funguje, až je v Settings → Pages nastaveno „Source: GitHub Actions“; do té doby se jen sestaví
+# na zkoušku a web dál jede postaru z větve main.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+  workflow_run:
+    workflows: ['Automatická aktualizace (kvízy a ceny z webů)']
+    types: [completed]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Nástroj na zmenšení kódu
+        run: npm install --no-save --no-package-lock esbuild@0.24.0
+        continue-on-error: true
+      - name: Sestavení
+        run: node scripts/build-site.mjs
+      - name: Je zapnuté nasazení přes Actions?
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mode=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type 2>/dev/null || echo unknown)
+          echo "Pages build_type: $mode"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.mode.outputs.mode == 'workflow'
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.mode == 'workflow'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
