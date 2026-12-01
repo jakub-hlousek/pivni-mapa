@@ -2271,16 +2271,45 @@ function startPlacing(mode, pub) {
   const target = pub ? [pub.lng, pub.lat] : state.pos ? [state.pos.lng, state.pos.lat] : null;
   map.easeTo({ ...(target ? { center: target } : {}), zoom: Math.max(map.getZoom(), 17), padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 700 });
 }
-function stopPlacing() {
+function stopPlacing(confirmed = false) {
+  const was = state.placing;
   document.body.classList.remove('placing');
   if (state.openId && isDesktop()) panelOpen();
   state.placing = null;
+  // Zrušené umisťování: vrátit rozepsanou hospodu, ať o nic nepřijde.
+  if (!confirmed && was?.mode === 'add' && state.editDraft) {
+    openEditor(null, state.pos || map.getCenter(), { noPin: true });
+    restoreEditor(state.editDraft);
+    state.editDraft = null;
+  }
+}
+// Rozepsaný formulář hospody: uložit hodnoty a vrátit je do nově otevřeného editoru.
+function editorFields(f) {
+  return [...f.querySelectorAll('input, textarea, select')].filter(el => el.id !== 'gmapsLink');
+}
+function snapshotEditor(f) {
+  return {
+    taps: $('#tapRows', f)?.children.length || 1,
+    values: editorFields(f).map(el => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)),
+  };
+}
+function restoreEditor(d) {
+  const f = $('#editForm');
+  if (!f || !d) return;
+  const rows = $('#tapRows', f);
+  while (rows.children.length < d.taps) rows.append(tapRow({ beer: '', size: 0.5, price: '' }));
+  const els = editorFields(f);
+  if (els.length !== d.values.length) return;
+  els.forEach((el, i) => { if (el.type === 'checkbox' || el.type === 'radio') el.checked = d.values[i]; else el.value = d.values[i]; });
+  const more = $('.quiz-ed__more', f);
+  if (more) more.hidden = !f.quizOn.checked;
+  checkDuplicate(f.name.value);
 }
 async function confirmPlacing() {
   const c = map.getCenter();
   const placing = state.placing;
   if (!placing) return;
-  stopPlacing();
+  stopPlacing(true);
   if (placing.mode === 'move') {
     try {
       await store.updatePub(placing.id, { lat: c.lat, lng: c.lng });
@@ -2288,6 +2317,10 @@ async function confirmPlacing() {
     } catch (err) { fail(err); }
   } else {
     openEditor(null, { lat: c.lat, lng: c.lng });
+    restoreEditor(state.editDraft);
+    state.editDraft = null;
+    const info = $('#pinInfo');
+    if (info) { info.hidden = false; info.innerHTML = '<span class="pin-info__dot"></span>Poloha z mapy ✓ Zbytek jsem ti nechal vyplněný.'; }
   }
 }
 
@@ -2301,8 +2334,8 @@ function openEditor(pub, pos, { noPin = false } = {}) {
       <label class="field"><span class="label">Název</span><input class="input" name="name" required maxlength="60" placeholder="U Beránka" value="${esc(p.name)}" autocomplete="off"></label>
       ${pub ? '' : `<div class="suggest" id="suggest" aria-live="polite">${noPin ? '<div class="suggest__hint">Napiš název a najdu ho na mapě – nemusíš nic klikat.</div>' : ''}</div><p class="pin-info" id="pinInfo" hidden></p>
       ${noPin ? `<div class="place-alt">
-        <label class="field" style="margin:0"><span class="label">Nebo vlož odkaz z Google Map</span>
-          <input class="input" id="gmapsLink" inputmode="url" placeholder="https://www.google.com/maps/place/…" autocomplete="off"></label>
+        <label class="field" style="margin:0"><span class="label">Nebo napiš adresu / vlož odkaz z Google Map</span>
+          <textarea class="input input--auto" id="gmapsLink" rows="1" placeholder="Nerudova 2, Ústí nad Labem" autocomplete="street-address" enterkeyhint="search"></textarea></label>
         <button type="button" class="linkbtn" id="placeManual">📍 Raději ji umístím ručně na mapě</button>
       </div>` : ''}`}
       <div class="warn" id="dupWarn" hidden></div>
@@ -2340,9 +2373,11 @@ function openEditor(pub, pos, { noPin = false } = {}) {
       if (b) pickPlace(state.editing.results[Number(b.dataset.i)]);
     };
     if (noPin) {
-      $('#placeManual', f).onclick = () => { closeModal('editor'); startPlacing('add'); };
+      // Rozepsaný formulář se při umisťování na mapě uloží a po potvrzení (i zrušení) vrátí.
+      $('#placeManual', f).onclick = () => { state.editDraft = snapshotEditor(f); closeModal('editor'); startPlacing('add'); };
       const link = $('#gmapsLink', f);
-      link.addEventListener('input', debounce(() => useGmapsLink(link.value), 250));
+      link.addEventListener('input', debounce(() => useGmapsLink(link.value), 700));
+      link.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); useGmapsLink(link.value); } });
     }
   }
   checkDuplicate(p.name);
@@ -2428,16 +2463,59 @@ function parseGmapsLink(raw) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return name ? { name } : null;
   return { lat, lng, name: name.slice(0, 60) };
 }
-function useGmapsLink(value) {
+// Adresa → poloha (Photon / OpenStreetMap, zdarma). Okolí posíláme jen hrubě (~1 km).
+async function geocodeAddress(text) {
+  const near = coarse(state.pos || (map ? map.getCenter() : { lat: 50.08, lng: 14.43 }));
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(text)}&lat=${near.lat}&lon=${near.lng}&limit=1`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('photon ' + res.status);
+  const f = (await res.json()).features?.[0];
+  if (!f) return null;
+  const pr = f.properties;
+  const street = [pr.street || (pr.osm_key === 'highway' ? pr.name : ''), pr.housenumber].filter(Boolean).join(' ');
+  return {
+    lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
+    label: [street || pr.name, pr.city || pr.town || pr.village || pr.locality].filter(Boolean).join(', '),
+    exact: !!pr.housenumber || !['city', 'town', 'village', 'county', 'state', 'country', 'postcode'].includes(pr.osm_value),
+  };
+}
+async function useGmapsLink(value) {
   const ed = state.editing;
   const info = $('#pinInfo');
   if (!ed || !info) return;
   if (!value.trim()) return;
-  const r = parseGmapsLink(value);
-  info.hidden = false;
-  if (!r) { info.innerHTML = '<span class="pin-info__dot pin-info__dot--warn"></span>Tohle nevypadá jako odkaz z Google Map.'; return; }
-  if (r.short) { info.innerHTML = '<span class="pin-info__dot pin-info__dot--warn"></span>Krátký odkaz (maps.app.goo.gl) neumím přečíst. Otevři ho a zkopíruj adresu z prohlížeče.'; return; }
   const f = $('#editForm');
+  const warn = msg => { info.hidden = false; info.innerHTML = `<span class="pin-info__dot pin-info__dot--warn"></span>${msg}`; };
+  const hasUrl = /https?:\/\//i.test(value);
+  const r = hasUrl ? parseGmapsLink(value.match(/https?:\/\/\S+/i)[0]) : null;
+  // Sdílení z appky Google Map na mobilu dá „Název\nAdresa\nhttps://maps.app.goo.gl/…“ – krátký
+  // odkaz přečíst nejde, ale název a adresu z textu ano. Bez odkazu je to rovnou adresa.
+  if (!hasUrl || r?.short) {
+    const lines = value.replace(/https?:\/\/\S+/gi, '').split(/\n+/).map(s => s.trim()).filter(Boolean);
+    if (lines.length > 1 && !/\d/.test(lines[0]) && !f.name.value.trim()) f.name.value = lines[0].slice(0, 60);
+    const addr = (lines.length > 1 ? lines.slice(1) : lines).join(', ');
+    if (addr.length < 4) {
+      warn(r?.short ? 'Z krátkého odkazu polohu nevyčtu. Napiš sem adresu, třeba „Nerudova 2, Ústí nad Labem“.' : 'Napiš celou adresu, třeba „Nerudova 2, Ústí nad Labem“.');
+      return;
+    }
+    info.hidden = false;
+    info.innerHTML = '<span class="pin-info__dot"></span>Hledám adresu…';
+    try {
+      const g = await geocodeAddress(addr);
+      if (state.editing !== ed) return;
+      if (!g) { warn('Tuhle adresu jsem nenašel. Zkus ji napsat i s městem, nebo hospodu umísti ručně na mapě.'); return; }
+      ed.lat = g.lat; ed.lng = g.lng; ed.located = true; ed.picked = null;
+      info.innerHTML = g.exact
+        ? `<span class="pin-info__dot"></span>Poloha podle adresy ✓ · ${esc(g.label)}`
+        : `<span class="pin-info__dot pin-info__dot--warn"></span>Našel jsem jen město (${esc(g.label)}). Doplň ulici s číslem, ať to kámoš najde.`;
+      if (!g.exact) ed.located = false;
+      $('#suggest').innerHTML = '';
+      checkDuplicate(f.name.value);
+    } catch { warn('Hledání adresy teď nejde (jsi offline?). Hospodu můžeš umístit ručně na mapě.'); }
+    return;
+  }
+  info.hidden = false;
+  if (!r) { warn('Tohle nevypadá jako odkaz z Google Map. Můžeš sem napsat i obyčejnou adresu.'); return; }
   if (r.name && !f.name.value.trim()) f.name.value = r.name;
   if (!Number.isFinite(r.lat)) { info.innerHTML = '<span class="pin-info__dot pin-info__dot--warn"></span>V odkazu chybí poloha. Zkus odkaz přímo na místo (s @ a čísly).'; return; }
   ed.lat = r.lat; ed.lng = r.lng; ed.located = true; ed.picked = null;
@@ -4814,7 +4892,7 @@ function bindUi() {
     const c = map.getCenter();
     openEditor(null, state.pos ? { ...state.pos } : { lat: c.lat, lng: c.lng }, { noPin: true });
   };
-  $('#placeCancel').onclick = stopPlacing;
+  $('#placeCancel').onclick = () => stopPlacing();
   $('#placeOk').onclick = () => { haptic(10); confirmPlacing(); };
   $('#editForm').onsubmit = saveEditor;
 

@@ -1498,3 +1498,4 @@ html[data-fresh] body[data-screen="login"] #login { animation: none; }
 .cameo--curator { margin-top: 8px; }
 .curator-none { margin: 10px 2px 0; font-size: 13px; color: var(--ink-2); }
 .board__head { gap: 10px; flex-wrap: wrap; }
+.input--auto { resize: none; min-height: 48px; max-height: 120px; field-sizing: content; line-height: 1.35; }
