@@ -121,6 +121,28 @@ async function createFirebaseStore() {
     joinEvent: (id, uid, join) => bg(F.updateDoc(F.doc(db, 'events', id), { going: join ? F.arrayUnion(uid) : F.arrayRemove(uid) })),
     deleteEvent: id => bg(F.deleteDoc(F.doc(db, 'events', id))),
 
+    // Komentáře u akcí („jdu, letsgo“, „dorazím později“).
+    onComments: (eventId, cb) => F.onSnapshot(
+      F.query(F.collection(db, 'events', eventId, 'comments'), F.orderBy('at', 'asc'), F.limit(100)),
+      s => cb(list(s)), logErr),
+    addComment: (eventId, data) => bg(F.addDoc(F.collection(db, 'events', eventId, 'comments'), data)),
+    deleteComment: (eventId, id) => bg(F.deleteDoc(F.doc(db, 'events', eventId, 'comments', id))),
+    // Moderace: seznam zakázaných výrazů spravuje admin (vynucují ho i pravidla databáze).
+    onModeration: cb => F.onSnapshot(F.doc(db, 'config', 'moderation'), s => cb(s.exists() ? s.data() : null), logErr),
+    saveModeration: data => bg(F.setDoc(F.doc(db, 'config', 'moderation'), data)),
+
+    // „Jsem tady“: dobrovolný check-in v hospodě. Vidí ho jen přátelé (audience), sám vyprší.
+    // Nikdy se neukládá poloha – jen která hospoda a kdy.
+    onCheckins(uid, cb) {
+      let a = [], mine = null;
+      const emit = () => cb([...a.filter(x => x.id !== uid), ...(mine ? [mine] : [])]);
+      const u1 = F.onSnapshot(F.query(F.collection(db, 'checkins'), F.where('audience', 'array-contains', uid)), s => { a = list(s); emit(); }, logErr);
+      const u2 = F.onSnapshot(F.doc(db, 'checkins', uid), s => { mine = s.exists() ? { id: s.id, ...s.data() } : null; emit(); }, logErr);
+      return () => { u1(); u2(); };
+    },
+    setCheckin: (uid, data) => bg(F.setDoc(F.doc(db, 'checkins', uid), data)),
+    clearCheckin: uid => bg(F.deleteDoc(F.doc(db, 'checkins', uid))),
+
     // Přátelé: jeden dokument na dvojici (id = seřazená uid spojená „_“), žádost → přijetí.
     onFriends: (uid, cb) => F.onSnapshot(
       F.query(F.collection(db, 'friends'), F.where('users', 'array-contains', uid)),
@@ -174,7 +196,7 @@ async function createFirebaseStore() {
 }
 
 function createDemoStore() {
-  const KEY = 'pivni-mapa-demo-v7';
+  const KEY = 'pivni-mapa-demo-v8';
   let state;
   try { state = JSON.parse(localStorage.getItem(KEY)); } catch { state = null; }
   if (!state) state = seed();
@@ -223,6 +245,14 @@ function createDemoStore() {
       save();
     },
     async deleteEvent(id) { state.events = (state.events || []).filter(x => x.id !== id); save(); },
+    onComments: (eventId, cb) => watch(() => cb([...((state.comments ||= {})[eventId] || [])].sort((a, b) => a.at - b.at))),
+    async addComment(eventId, data) { ((state.comments ||= {})[eventId] ||= []).push({ id: newId(), ...data }); save(); },
+    async deleteComment(eventId, id) { state.comments[eventId] = (state.comments[eventId] || []).filter(c => c.id !== id); save(); },
+    onModeration: cb => watch(() => cb(state.moderation || null)),
+    async saveModeration(data) { state.moderation = data; save(); },
+    onCheckins: (uid, cb) => watch(() => cb(Object.entries(state.checkins ||= {}).map(([id, c]) => ({ id, ...c })).filter(c => c.id === uid || c.audience?.includes(uid)))),
+    async setCheckin(uid, data) { (state.checkins ||= {})[uid] = data; save(); },
+    async clearCheckin(uid) { delete (state.checkins ||= {})[uid]; save(); },
     onFriends: (uid, cb) => watch(() => cb((state.friends ||= []).filter(f => f.users.includes(uid)).map(f => ({ ...f })))),
     async requestFriend(from, to) {
       const users = [from, to].sort();
@@ -298,6 +328,15 @@ function seed() {
       { id: 'e1', by: 'pepa', type: 'quiz', title: 'Kvíz – hledáme 2 do týmu', pubId: 'p1', at: (() => { const d = new Date(); d.setHours(19, 0, 0, 0); return d.getTime() < now ? d.getTime() + day : d.getTime(); })(), spots: 5, going: ['pepa', 'franta', 'honza'], invited: [], audience: [], vis: 'party', note: 'Rezervace na Pepu, tým „Pivní hrdinové“.', createdAt: now - 3 * 3600000 },
       { id: 'e2', by: 'mara', type: 'beer', title: 'Jdeme na jedno', pubId: 'p3', at: (() => { const d = new Date(); d.setHours(20, 30, 0, 0); return d.getTime() < now ? d.getTime() + day : d.getTime(); })(), spots: 0, going: ['mara'], invited: ['ja'], audience: ['mara', 'ja', 'pepa'], vis: 'friends', note: '', createdAt: now - 3600000 },
     ],
+    comments: {
+      e1: [
+        { id: 'c1', by: 'franta', text: 'Jdu, letsgo 🍻', at: now - 2 * 3600000 },
+        { id: 'c2', by: 'honza', text: 'Dorazím o půl hodiny později, držte mi místo vole', at: now - 3600000 },
+      ],
+    },
+    checkins: {
+      pepa: { pubId: 'p1', at: now - 25 * 60000, audience: ['ja', 'franta', 'mara'] },
+    },
     chats: {
       ja_pepa: {
         users: ['ja', 'pepa'], seen: { ja: now - day, pepa: now - 40 * 60000 },

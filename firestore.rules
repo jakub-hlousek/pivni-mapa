@@ -19,6 +19,13 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null;
     }
+    // Chábr (schválený správcem) nebo majitel. Štamgast (přihlášený, ale neoznačený) smí tvořit akce
+    // a přidávat se k nim, ale psát zprávy můžou jen Chábři.
+    function chabr() {
+      return member() && (admin()
+        || get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.get('role', '') in ['chabr', 'owner']
+        || get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.get('founder', false) == true);
+    }
 
     // Správce mapy: smí přidávat Šimonovy hospody a mazat cokoli.
     function admin() {
@@ -64,6 +71,18 @@ service cloud.firestore {
     }
 
     // Kdo je online: každý si zapisuje jen svůj čas, číst smí všichni přihlášení.
+    // „Jsem tady“: dobrovolný check-in v hospodě. Číst smí jen autor a jeho přátelé (audience).
+    // Žádné souřadnice – jen id hospody a čas.
+    match /checkins/{uid} {
+      allow read: if member() && (uid == request.auth.uid || request.auth.uid in resource.data.audience);
+      allow create, update: if member() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['pubId', 'at', 'audience'])
+        && request.resource.data.pubId is string && request.resource.data.pubId.size() <= 40
+        && request.resource.data.at is int
+        && request.resource.data.audience is list && request.resource.data.audience.size() <= 300;
+      allow delete: if signedIn() && (uid == request.auth.uid || admin());
+    }
+
     match /presence/{uid} {
       allow read: if request.auth != null;
       allow write: if member() && uid == request.auth.uid
@@ -143,7 +162,16 @@ service cloud.firestore {
     }
     match /chats/{pairId} {
       allow read: if member() && request.auth.uid in resource.data.users;
-      allow create, update: if member() && friendsOk(pairId)
+      allow create: if chabr() && friendsOk(pairId)
+        && request.resource.data.keys().hasOnly(['users', 'lastText', 'lastBy', 'lastAt', 'seen'])
+        && request.resource.data.users == get(/databases/$(database)/documents/friends/$(pairId)).data.users
+        && okOptText(request.resource.data, 'lastText', 160)
+        && (!('lastBy' in request.resource.data) || request.resource.data.lastBy is string)
+        && okTime(request.resource.data, 'lastAt')
+        && request.resource.data.seen is map;
+      // Úprava: Chábr píše; kdokoli z dvojice smí jen označit přečtené (seen).
+      allow update: if member() && friendsOk(pairId)
+        && (chabr() || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen']))
         && request.resource.data.keys().hasOnly(['users', 'lastText', 'lastBy', 'lastAt', 'seen'])
         && request.resource.data.users == get(/databases/$(database)/documents/friends/$(pairId)).data.users
         && okOptText(request.resource.data, 'lastText', 160)
@@ -153,7 +181,7 @@ service cloud.firestore {
 
       match /messages/{msgId} {
         allow read: if member() && friendsOk(pairId);
-        allow create: if member() && friendsOk(pairId)
+        allow create: if chabr() && friendsOk(pairId)
           && request.resource.data.keys().hasOnly(['by', 'text', 'pubId', 'at'])
           && request.resource.data.by == request.auth.uid
           && okText(request.resource.data.text, 1000)
@@ -195,6 +223,35 @@ service cloud.firestore {
                .union(resource.data.going.toSet().difference(request.resource.data.going.toSet()))
                == [request.auth.uid].toSet()));
       allow delete: if member() && (resource.data.by == request.auth.uid || admin());
+
+      // Komentáře: píše kdokoli z party, kdo akci vidí. Nenávistné výrazy (seznam v config/moderation,
+      // spravuje admin) databáze odmítne i kdyby někdo obešel appku.
+      match /comments/{commentId} {
+        allow read: if member() && seesEvent(get(/databases/$(database)/documents/events/$(eventId)).data);
+        allow create: if member()
+          && seesEvent(get(/databases/$(database)/documents/events/$(eventId)).data)
+          && request.resource.data.keys().hasOnly(['by', 'text', 'at'])
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 300
+          && request.resource.data.at is int
+          && cleanText(request.resource.data.text);
+        allow delete: if member() && (resource.data.by == request.auth.uid || admin()
+          || get(/databases/$(database)/documents/events/$(eventId)).data.by == request.auth.uid);
+      }
+    }
+
+    // Seznam zakázaných výrazů pro komentáře. Číst smí přihlášení, měnit jen správce.
+    match /config/moderation {
+      allow read: if signedIn();
+      allow write: if admin()
+        && request.resource.data.keys().hasOnly(['words', 're', 'at'])
+        && request.resource.data.words is list && request.resource.data.words.size() <= 300
+        && request.resource.data.re is string && request.resource.data.re.size() <= 8000;
+    }
+    function cleanText(t) {
+      return !exists(/databases/$(database)/documents/config/moderation)
+        || !t.lower().matches(get(/databases/$(database)/documents/config/moderation).data.re);
     }
 
     function okPub(d) {

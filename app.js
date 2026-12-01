@@ -1,5 +1,5 @@
 /*! Zaplout © 2026 truffyx (Jakub Hloušek). Všechna práva vyhrazena. Viz LICENSE. */
-import { createStore, isDemo } from './store.js?v=17';
+import { createStore, isDemo } from './store.js?v=18';
 
 /* =========================================================
    Nastavení
@@ -460,15 +460,40 @@ function enterApp() {
     state.events = list;
     state.eventsLoaded = true;
     const me = state.user.uid;
-    if (!first) for (const e of list) {
-      if (!known.has(e.id) && e.by !== me && e.invited?.includes(me)) {
-        toast(`📅 ${nameOf(e.by)} tě zve: ${e.title} · ${fmtWhen(e.at)}`);
-        haptic([10, 60, 10]);
-      }
+    // Upozornění na nové akce: při běhu hned, po otevření appky na ty, které přibyly od minula.
+    const seenKey = 'zaplout-events-seen-' + me;
+    let seenAt = 0;
+    try { seenAt = Number(localStorage.getItem(seenKey)) || 0; } catch { /* nic */ }
+    const fresh = list.filter(e => e.by !== me && e.at > Date.now() && !e.going.includes(me)
+      && (first ? (e.createdAt || 0) > seenAt && seenAt : !known.has(e.id)))
+      .sort((a, b) => (b.invited?.includes(me) - a.invited?.includes(me)) || a.at - b.at);
+    if (fresh.length) {
+      showEventAlert(fresh[0], fresh.length - 1);
+      haptic([10, 60, 10]);
+      systemNotify(fresh[0]);
     }
+    try { localStorage.setItem(seenKey, String(Date.now())); } catch { /* nic */ }
+    if (state.eventAlert && !list.some(e => e.id === state.eventAlert)) hideEventAlert();
     renderDock();
     render();
     if (state.openId) renderDetail();
+  });
+  // Přátelé, kteří dali vědět „jsem tady“ (vyprší samo po CHECKIN_TTL).
+  store.onCheckins(state.user.uid, list => {
+    state.checkins = new Map(list.filter(c => Date.now() - (c.at || 0) < CHECKIN_TTL).map(c => [c.id, c]));
+    renderDock();
+    if (state.openId) renderDetail();
+    if (state.page === 'profile') renderProfilePage(true);
+    render();
+  });
+  // Moderace komentářů (seznam zakázaných výrazů z adminu).
+  store.onModeration(m => {
+    state.moderation = m;
+    // Správce: při prvním spuštění uložit výchozí seznam, ať ho vynucuje i databáze.
+    if (!m && isAdmin() && !state.moderationSeeded) {
+      state.moderationSeeded = true;
+      store.saveModeration({ words: DEFAULT_BLOCK, re: moderationRegex(DEFAULT_BLOCK), at: Date.now() }).catch(() => {});
+    }
   });
   store.onChats(state.user.uid, list => {
     const first = !state.chatsLoaded;
@@ -587,6 +612,11 @@ function initMap() {
   map.on('moveend', debounce(prefetchTiles, 2500));
   const relist = debounce(() => { if (!state.pos && state.pubs) renderList(); }, 200);
   map.on('movestart', () => document.body.classList.add('map-moving'));
+  // Pohnul mapou sám? Pak mu ji první fix polohy nesmí vzít.
+  map.on('dragstart', () => { state.userMovedMap = true; });
+  map.on('zoomstart', e => { if (e.originalEvent) state.userMovedMap = true; });
+  // Tipy „poblíž“ sledují, kam se člověk dívá.
+  map.on('moveend', debounce(() => { if (state.pubs) loadNearby(); }, 1500));
   map.on('moveend', () => { document.body.classList.remove('map-moving'); relist(); });
   map.on('error', e => console.warn('Mapa:', e?.error?.message || e));
 }
@@ -866,12 +896,12 @@ function locate(userAsked) {
     } else {
       meMarker.setLngLat([state.pos.lng, state.pos.lat]);
     }
-    if ((state.firstFix && !state.pendingDeepLink && !state.openId && !isDemo) || recenter) {
+    // Po povolení polohy začíná mapa tam, kde člověk zrovna je (Praha, Ústí, Berlín…) –
+    // jen když mezitím sám nezačal mapou hýbat nebo neotevřel konkrétní hospodu.
+    if ((state.firstFix && !state.pendingDeepLink && !state.openId && !isDemo && !state.userMovedMap) || recenter) {
       const c = map.getCenter();
       const far = distance({ lat: c.lat, lng: c.lng }, state.pos);
-      const inView = map.getBounds().contains([state.pos.lng, state.pos.lat]);
-      // Při startu nehýbat mapou, když je poloha už vidět; jinak plynule (z dálky skokem, ať to netrvá).
-      if (recenter || !inView) {
+      if (recenter || far > 400 || map.getZoom() < 13.5) {
         if (far > 30000 && !recenter) map.jumpTo({ center: [state.pos.lng, state.pos.lat], zoom: 15 });
         else map.easeTo({ center: [state.pos.lng, state.pos.lat], zoom: Math.max(map.getZoom(), 15), padding: mapPadding(), duration: recenter ? 700 : 1100, easing: t => 1 - Math.pow(1 - t, 3) });
       }
@@ -1089,7 +1119,9 @@ const DAYS = ['ne', 'po', 'út', 'st', 'čt', 'pá', 'so'];
 const DAYS_FULL = ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'];
 const DAYS_IN = ['v neděli', 'v pondělí', 'v úterý', 've středu', 've čtvrtek', 'v pátek', 'v sobotu'];
 function quizOf(p) {
-  const q = p?.quiz;
+  // Kvíz zadaný partou má přednost; když u hospody nic není, použije se známý termín z hospodskykviz.cz.
+  // (quiz: null = někdo kvíz v editoru vědomě odškrtl → nic.)
+  const q = p && 'quiz' in p ? p.quiz : KNOWN_QUIZ.find(k => k.match.test(p?.name || ''))?.quiz;
   if (!q || !Array.isArray(q.days) || !q.days.length) return null;
   return { days: q.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6), time: /^\d{1,2}:\d{2}$/.test(q.time || '') ? q.time : '', slug: /^[a-z0-9-]{1,90}$/.test(q.slug || '') ? q.slug : '' };
 }
@@ -1167,8 +1199,116 @@ function eventCardHtml(e, { compact } = {}) {
       <button class="ev__calbtn" data-evact="cal">📆 Do kalendáře <small>s upozorněním</small></button>
       <button class="linkbtn" data-evact="cal-alt">${isAndroid() ? 'soubor .ics' : 'Google Kalendář'}</button>
     </div>` : ''}
+    ${compact || isGuest() ? '' : commentsHtml(e)}
   </article>`;
 }
+
+/* ---------- Komentáře u akcí ----------
+   „Jdu, letsgo“, „dorazím později“. Hlídá se nenávist (rasismus, nacismus, výhrůžky);
+   běžné „vole“ projde. Seznam zakázaných výrazů spravuje admin a vynucují ho i pravidla databáze. */
+const COMMENT_QUICK = ['Jdu! 🍻', 'Dorazím později', 'Dneska nemůžu', 'Kdo jede se mnou?'];
+// Výchozí seznam (admin ho může v Nástrojích upravit). Zápis: „slovo“ = celé slovo,
+// „slovo*“ = cokoli, co tak začíná, víc slov = celá fráze. Hledá se s diakritikou i bez.
+const DEFAULT_BLOCK = ['negr', 'negri', 'negry', 'negru', 'negrum', 'negre', 'negrem', 'nigger*', 'nigga*',
+  'cigan*', 'cikan*', 'cigos*', 'cikos*', 'zidak*', 'buzerant*', 'teplous*', 'faggot*', 'kike',
+  'heil', 'hajl', 'sieg heil', 'zig hajl', '1488', '14/88', 'white power', 'hitler*', 'do plynu', 'plyn s nimi',
+  'chcipni', 'zabiju te', 'zabiju vas', 'podriznu te', 'kill yourself'];
+const blockWords = () => (state.moderation?.words?.length ? state.moderation.words : DEFAULT_BLOCK);
+function badComment(text) {
+  const t = ' ' + norm(text).replace(/[0@]/g, 'o').replace(/[1!]/g, 'i').replace(/3/g, 'e').replace(/\$/g, 's').replace(/[^a-z0-9/]+/g, ' ') + ' ';
+  return blockWords().find(w => {
+    const pre = /\*$/.test(w), n = norm(String(w).replace(/\*$/, '')).replace(/[^a-z0-9/]+/g, ' ').trim();
+    if (!n) return false;
+    return pre ? t.includes(' ' + n) : t.includes(' ' + n + ' ');
+  });
+}
+// Regulární výraz pro pravidla databáze (RE2): celý text malými písmeny, s diakritikou i bez.
+function moderationRegex(words) {
+  const esc2 = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+  const parts = new Set();
+  for (const w of words) {
+    const pre = /\*$/.test(w), base = String(w).replace(/\*$/, '').toLowerCase().trim();
+    for (const v of new Set([base, norm(base)])) if (v) parts.add(pre ? `\\b${esc2(v)}` : `\\b${esc2(v)}\\b`);
+  }
+  return parts.size ? `(?s).*(${[...parts].join('|')}).*` : '(?s)$^';
+}
+function commentsHtml(e) {
+  const open = state.openComments?.has(e.id);
+  const list = state.comments?.[e.id] || [];
+  const me = state.user?.uid;
+  if (!open) return `<button class="ev__ctoggle" data-evact="comments">💬 Komentáře${list.length ? ` · ${list.length}` : ''}</button>`;
+  return `<div class="ev__comments">
+    <button class="ev__ctoggle is-open" data-evact="comments">💬 Komentáře${list.length ? ` · ${list.length}` : ''} <span>▴</span></button>
+    <div class="cmts">${list.length ? list.map(c => `<div class="cmt${c.by === me ? ' is-me' : ''}">
+        <button data-profile="${esc(c.by)}">${avatarHtml(c.by, 'avatar--xs')}</button>
+        <div><b>${esc(nameOf(c.by))}</b> <small class="muted">${agoShort(c.at)}</small><p>${esc(c.text)}</p></div>
+        ${c.by === me || isAdmin() || e.by === me ? `<button class="cmt__x" data-cdel="${esc(c.id)}" aria-label="Smazat komentář">✕</button>` : ''}
+      </div>`).join('') : '<p class="fine">Zatím nic. Dej vědět, jestli jdeš.</p>'}</div>
+    <div class="cmt-quick">${COMMENT_QUICK.map(q => `<button class="chip chip--flat chip--xs" data-cquick="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+    <form class="cmt-form" data-cform="${esc(e.id)}"><input class="input" name="t" maxlength="300" placeholder="Napiš něco partě…" autocomplete="off"><button class="btn btn--sm">Poslat</button></form>
+  </div>`;
+}
+function toggleComments(id) {
+  state.openComments ||= new Set();
+  state.commentSubs ||= {};
+  if (state.openComments.has(id)) {
+    state.openComments.delete(id);
+    state.commentSubs[id]?.(); delete state.commentSubs[id];
+  } else {
+    state.openComments.add(id);
+    state.commentSubs[id] = store.onComments(id, list => {
+      (state.comments ||= {})[id] = list;
+      rerenderEvent(id);
+    });
+  }
+  rerenderEvent(id);
+}
+function rerenderEvent(id) {
+  const e = (state.events || []).find(x => x.id === id);
+  if (!e) return;
+  for (const el of $$(`.ev[data-ev="${CSS.escape(id)}"]`)) {
+    const focus = el.contains(document.activeElement) && document.activeElement.name === 't';
+    const draft = el.querySelector('[name="t"]')?.value || '';
+    const tmp = document.createElement('div');
+    tmp.innerHTML = eventCardHtml(e, { compact: el.closest('.insp') ? true : false });
+    const fresh = tmp.firstElementChild;
+    el.replaceWith(fresh);
+    const inp = fresh.querySelector('[name="t"]');
+    if (inp) { inp.value = draft; if (focus) inp.focus(); }
+    const box = fresh.querySelector('.cmts');
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+}
+async function sendComment(eventId, text) {
+  text = String(text || '').trim().slice(0, 300);
+  if (!text) return false;
+  const bad = badComment(text);
+  if (bad) { toast('Tohle tu nepíšeme. Rasismus, nacismus a výhrůžky v Zaploutu nemají místo. 🚫'); haptic([20, 40, 20]); return false; }
+  try {
+    await store.addComment(eventId, { by: state.user.uid, text, at: Date.now() });
+    return true;
+  } catch { toast('Komentář se nepodařilo poslat.'); return false; }
+}
+document.addEventListener('submit', async ev => {
+  const f = ev.target.closest('[data-cform]');
+  if (!f) return;
+  ev.preventDefault();
+  if (await sendComment(f.dataset.cform, f.t.value)) f.t.value = '';
+});
+document.addEventListener('click', async ev => {
+  const q = ev.target.closest('[data-cquick]');
+  if (q) {
+    const id = q.closest('[data-ev]')?.dataset.ev;
+    if (!id) return;
+    // „Jdu!“ rovnou i přihlásí na akci.
+    const e = (state.events || []).find(x => x.id === id);
+    if (/^Jdu/.test(q.dataset.cquick) && e && !e.going.includes(state.user.uid)) store.joinEvent(id, state.user.uid, true);
+    sendComment(id, q.dataset.cquick);
+    return;
+  }
+  const d = ev.target.closest('[data-cdel]');
+  if (d) { const id = d.closest('[data-ev]')?.dataset.ev; if (id) store.deleteComment(id, d.dataset.cdel); }
+});
 function eventsTabHtml() {
   const list = upcomingEvents();
   const inv = pendingInvites();
@@ -1257,6 +1397,7 @@ async function eventAction(btn) {
   if (!e) return;
   const me = state.user.uid, act = btn.dataset.evact;
   if (act === 'cal' || act === 'cal-alt') return addToCalendar(e, act === 'cal-alt');
+  if (act === 'comments') return toggleComments(e.id);
   try {
     if (act === 'join') { await store.joinEvent(e.id, me, true); haptic([10, 40, 10]); toast('Jsi tam. Na zdraví! 🍻 Přidej si to do kalendáře 📆'); }
     if (act === 'leave') {
@@ -1770,10 +1911,11 @@ function renderDetail() {
       <button class="action${verifiedToday ? ' done' : ''}" data-act="verify" ${verifiedToday ? 'title="Klepni znovu pro vrácení"' : ''}>${ICON.check}${verifiedToday ? 'Ověřeno' : (p.taps || []).some(t => t.web) ? 'Ověřit ceny' : 'Pořád platí'}</button>
       <button class="action" data-act="edit">${ICON.edit}Upravit</button>
       <button class="action" data-act="share">${ICON.share}Sdílet</button>
-      ${friendIds().size ? `<button class="action" data-act="send">${ICON.chat}Poslat</button>` : ''}
+      ${friendIds().size && canChat() ? `<button class="action" data-act="send">${ICON.chat}Poslat</button>` : ''}
     </div>
 
     ${quizHtml(p)}
+    ${checkinHtml(p)}
     ${isGuest() ? '' : pubEventsHtml(p)}
 
     <section class="section">
@@ -2354,6 +2496,54 @@ function statsFor(uid) {
   const points = pubList.length * POINTS.pub + verified * POINTS.verify + rated * POINTS.rating + foods * POINTS.food;
   return { pubs: pubList.length, pubList, verified, rated, foods, points };
 }
+/* ---------- Seznamka štamgastů: kam kdo chodí a co máte společného ----------
+   „Kam chodí“ skládáme z toho, co člověk v appce dělá: přidal, ověřil cenu, hodnotil, zapsal jídlo,
+   šel na akci, dal „jsem tady“. Čím víc stop, tím spíš je to jeho hospoda. */
+function favPubsOf(uid) {
+  const score = new Map();
+  const add = (id, n, why) => { if (!id || !pubById(id)) return; const s = score.get(id) || { n: 0, why: new Set() }; s.n += n; s.why.add(why); score.set(id, s); };
+  for (const p of state.pubs || []) {
+    if (p.addedBy === uid) add(p.id, 1, 'přidal(a)');
+    if (p.verifiedBy === uid) add(p.id, 2, 'ověřil(a) ceny');
+  }
+  if (globalStats) {
+    for (const r of globalStats.ratings) if (r.uid === uid) add(r.pubId, 2, 'hodnotil(a)');
+    for (const f of globalStats.food) if (f.by === uid) add(f.pubId, 1, 'zapsal(a) jídlo');
+  }
+  for (const e of state.events || []) if (e.going?.includes(uid)) add(e.pubId, 3, 'chodí na akce');
+  const c = checkinOf(uid);
+  if (c) add(c.pubId, 3, 'teď tam je');
+  return [...score].map(([id, s]) => ({ p: pubById(id), n: s.n, why: [...s.why] })).sort((a, b) => b.n - a.n);
+}
+function commonWith(uid) {
+  const me = state.user?.uid;
+  if (!me || uid === me) return { items: [], score: 0 };
+  const a = new Set((myProfile().beers || []).map(b => b.toLowerCase()));
+  const beers = (profileOf(uid).beers || []).filter(b => a.has(String(b).toLowerCase()));
+  const mineFav = new Set(favPubsOf(me).slice(0, 12).map(x => x.p.id));
+  const pubs = favPubsOf(uid).slice(0, 12).filter(x => mineFav.has(x.p.id)).map(x => x.p);
+  // Stejná hodnost/typ podniků: oblíbený typ hospody (podle toho, kam chodí).
+  const typeOf = list => { const m = {}; for (const x of list.slice(0, 8)) m[x.p.type] = (m[x.p.type] || 0) + x.n; return Object.entries(m).sort((x, y) => y[1] - x[1])[0]?.[0]; };
+  const t1 = typeOf(favPubsOf(me)), t2 = typeOf(favPubsOf(uid));
+  const sameType = t1 && t1 === t2 ? t1 : null;
+  const items = [
+    ...(beers.length ? [`🍺 oba pijete ${beers.slice(0, 2).join(' a ')}`] : []),
+    ...(pubs.length ? [`🏠 oba chodíte do ${pubs.slice(0, 2).map(p => p.name).join(' a ')}`] : []),
+    ...(sameType ? [`🍻 oba nejradši ${sameType === 'Bar' ? 'bary' : sameType === 'Pivnice' ? 'pivnice' : sameType === 'Restaurace' ? 'restaurace' : 'hospody'}`] : []),
+  ];
+  return { items, beers, pubs, score: beers.length * 2 + pubs.length * 3 + (sameType ? 1 : 0) };
+}
+// Návrhy lidí z party, se kterými máš něco společného (a ještě nejste přátelé).
+function suggestPeople(limit = 3) {
+  const me = state.user?.uid;
+  if (!me) return [];
+  return Object.keys(state.profiles)
+    .filter(u => u !== me && u !== 'simon' && !isBannedUid(u) && friendRel(u) === 'none')
+    .map(u => ({ u, c: commonWith(u) }))
+    .filter(x => x.c.score > 0)
+    .sort((a, b) => b.c.score - a.c.score)
+    .slice(0, limit);
+}
 function rankFor(points) {
   let r = RANKS[0];
   for (const x of RANKS) if (points >= x.min) r = x;
@@ -2424,15 +2614,37 @@ function renderProfilePage(keepForm) {
         ${own ? `<label class="prof__cam" title="Změnit profilovou fotku" aria-label="Změnit profilovou fotku"><input type="file" accept="image/*" id="avatarInput" hidden>📷</label>` : ''}
       </div>
       <h2 class="prof__name">${esc(p.name || 'Neznámý')}</h2>
-      <div class="prof__rank">${rank.icon} ${esc(rank.name)}${p.role === 'owner' ? ' <span class="prof__owner">👑 Majitel</span>' : ''}${p.role === 'chabr' || p.role === 'owner' ? ' <span class="prof__owner prof__chabr">🍺 Chábr</span>' : ''}${isBannedUid(uid) ? ' <span class="prof__owner prof__banned">Vyhozen</span>' : ''}${p.founder ? ' <span class="prof__owner">Zakladatel</span>' : ''}</div>
+      <div class="prof__rank">${rank.icon} ${esc(rank.name)}${p.role === 'owner' ? ' <span class="prof__owner">👑 Majitel</span>' : ''}${p.role === 'chabr' || p.role === 'owner' ? ' <span class="prof__owner prof__chabr">🍺 Chábr</span>' : uid !== 'simon' && !isBannedUid(uid) ? ' <span class="prof__owner prof__stamgast">🪑 Štamgast</span>' : ''}${isBannedUid(uid) ? ' <span class="prof__owner prof__banned">Vyhozen</span>' : ''}${p.founder ? ' <span class="prof__owner">Zakladatel</span>' : ''}</div>
       ${p.bio ? `<p class="prof__bio">${esc(p.bio)}</p>` : own ? '<p class="prof__bio muted">Bio zatím prázdné. Napiš o sobě pár slov níž.</p>' : ''}
       <div class="prof__level">
         <div class="progress"><i style="width:${Math.round(rank.progress * 100)}%"></i></div>
         <span>${st.points} b. · ${rank.next ? `do „${esc(rank.next.name)}“ chybí ${rank.next.min - st.points} b.` : 'nejvyšší hodnost'}</span>
       </div>
+      ${uid !== 'simon' && state.profiles[uid] ? (() => {
+        const s = statusOf(uid), c = (own || friendIds().has(uid)) && checkinOf(uid);
+        return `<p class="prof__status"><i class="st-dot st-dot--${s.key}"></i> ${esc(s.label)}${c ? ` · 📍 <button class="linkbtn" data-gopub="${esc(c.pubId)}">teď v ${esc(pubById(c.pubId).name)}</button>` : ''}</p>`;
+      })() : ''}
       <p class="fine">${st.pubs === 0 ? 'Zatím nepřidal(a) žádnou hospodu. ' : ''}${p.createdAt ? 'Na mapě od ' + fmtDate(p.createdAt) : ''}</p>
       ${!own && uid !== 'simon' && state.profiles[uid] ? `<div class="prof__friend">${friendButtons(uid)}</div>` : ''}
     </header>
+
+    ${!own && state.user && !isGuest() ? (() => {
+      const c = commonWith(uid);
+      return c.items.length ? `<section class="common">
+        <span class="label">Co máte společného</span>
+        <ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+        ${friendRel(uid) === 'none' ? '<small class="muted">Přidej si ho do přátel – třeba se potkáte u piva naživo.</small>' : ''}
+      </section>` : '';
+    })() : ''}
+
+    ${(() => {
+      const fav = favPubsOf(uid).slice(0, 5);
+      if (!fav.length) return '';
+      return `<section class="section">
+        <div class="section__head"><span class="label">🏠 ${own ? 'Kam nejvíc chodím' : 'Kam nejvíc chodí'}</span><span class="muted">podle aktivity</span></div>
+        <div class="minilist">${fav.map((x, i) => `<button class="minilist__item fav" data-open-pub="${esc(x.p.id)}"><span>${i === 0 ? '🥇 ' : ''}${esc(x.p.name)}</span><span class="muted">${esc(x.why.slice(0, 2).join(', '))}</span></button>`).join('')}</div>
+      </section>`;
+    })()}
 
     <div class="stats">
       <div class="stat"><b>${st.pubs}</b><span>${plural(st.pubs, 'hospoda', 'hospody', 'hospod')}</span></div>
@@ -2561,10 +2773,12 @@ function friendRel(uid) {
   if (f.status === 'accepted') return 'friends';
   return f.from === state.user?.uid ? 'out' : 'in';
 }
+// Psát zprávy můžou Chábři (a majitel). Štamgast tvoří akce a přidává se k nim.
+const canChat = () => !isGuest() && (isAdmin() || ['chabr', 'owner'].includes(myProfile().role) || isChabr(state.user?.uid));
 function friendButtons(uid) {
   const rel = friendRel(uid);
   const u = esc(uid);
-  if (rel === 'friends') return `<button class="btn btn--sm" data-chat="${u}">💬 Napsat</button><button class="btn btn--ghost btn--sm" data-friend="remove" data-uid="${u}" aria-label="Odebrat z přátel">✓ Přátelé</button>`;
+  if (rel === 'friends') return `${canChat() && isChabr(uid) ? `<button class="btn btn--sm" data-chat="${u}">💬 Napsat</button>` : ''}<button class="btn btn--ghost btn--sm" data-friend="remove" data-uid="${u}" aria-label="Odebrat z přátel">✓ Přátelé</button>`;
   if (rel === 'out') return `<button class="btn btn--ghost btn--sm" data-friend="cancel" data-uid="${u}">Žádost odeslána · zrušit</button>`;
   if (rel === 'in') return `<button class="btn btn--sm" data-friend="accept" data-uid="${u}">Přijmout</button><button class="btn btn--ghost btn--sm" data-friend="decline" data-uid="${u}">Odmítnout</button>`;
   return `<button class="btn btn--sm" data-friend="add" data-uid="${u}">＋ Přidat do přátel</button>`;
@@ -2640,9 +2854,20 @@ function needAccount(why) {
    ========================================================= */
 const OVERPASS = 'https://overpass-api.de/api/interpreter';
 let nearbyFor = null;
+// Kde hledat tipy: tam, kam se člověk zrovna dívá. Když je mapa u něj (do 2 km), bere se jeho poloha;
+// když prohlíží jiné místo (Praha, cokoli ve světě), bere se střed mapy.
+function tipRef() {
+  const c = state.mapReady && map ? map.getCenter() : null;
+  const center = c ? { lat: c.lat, lng: c.lng } : null;
+  if (state.pos && (!center || distance(center, state.pos) < 2000)) return { at: state.pos, mine: true };
+  if (center && map.getZoom() >= 12) return { at: center, mine: false };
+  return null;
+}
 async function loadNearby(force) {
-  const at = state.pos;
-  if (!at || !state.pubs) return;
+  const ref = tipRef();
+  if (!ref || !state.pubs) { state.nearby = null; renderNearby(); return; }
+  const at = ref.at;
+  state.nearbyMine = ref.mine;
   // Soukromí: mapové službě posíláme jen hrubou oblast (~1 km), ne tvou přesnou polohu.
   const area = coarse(at);
   if (!force && nearbyFor && nearbyFor.lat === area.lat && nearbyFor.lng === area.lng) { renderNearby(); return; }
@@ -2662,13 +2887,14 @@ async function loadNearby(force) {
   renderNearby();
 }
 function nearbyTips() {
-  if (!state.nearby || !state.pos) return [];
+  const ref = tipRef();
+  if (!state.nearby || !ref) return [];
   const known = state.pubs || [];
   const dismissed = JSON.parse(localStorage.getItem('zaplout-tips-hidden') || '[]');
   return state.nearby
     .filter(x => !dismissed.includes(x.osm))
     .filter(x => !known.some(p => p.osm === x.osm || distance(p, x) < 70 || (distance(p, x) < 400 && fuzzyMatch(norm(x.name), p.name))))
-    .map(x => ({ ...x, d: distance(state.pos, x) }))
+    .map(x => ({ ...x, d: distance(ref.at, x) }))
     .filter(x => x.d <= 1500)
     .sort((a, b) => a.d - b.d)
     .slice(0, 3);
@@ -2679,9 +2905,10 @@ function renderNearby() {
   const tips = nearbyTips();
   el.hidden = !tips.length;
   if (!tips.length) { el.innerHTML = ''; return; }
-  el.innerHTML = `<div class="nearby__head"><span class="label">🧭 Poblíž, ale ještě ne na mapě</span><span class="muted">Znáš to?</span></div>
+  const mine = tipRef()?.mine;
+  el.innerHTML = `<div class="nearby__head"><span class="label">${mine ? '🧭 Poblíž tebe, ale ještě ne na mapě' : '🧭 Tady kolem, ale ještě ne na mapě'}</span><span class="muted">Znáš to?</span></div>
     ${tips.map((t, i) => `<div class="tip" style="animation-delay:${i * 50}ms">
-      <div class="tip__txt"><b>${esc(t.name)}</b><span class="muted">${esc(t.type)} · ${fmtDist(t.d)}</span></div>
+      <div class="tip__txt"><b>${esc(t.name)}</b><span class="muted">${esc(t.type)} · ${mine ? fmtDist(t.d) : fmtDist(t.d) + ' od středu mapy'}</span></div>
       <a class="iconbtn tip__look" href="https://www.google.com/maps/search/${encodeURIComponent(t.name)}/@${t.lat},${t.lng},18z" target="_blank" rel="noopener" aria-label="Ukázat na Google Mapách">↗</a>
       <button class="btn btn--sm" data-tip="${i}">Přidat</button>
       <button class="iconbtn tip__x" data-tipx="${esc(t.osm)}" aria-label="Nezajímá mě">✕</button>
@@ -2762,9 +2989,130 @@ async function doShare(kind) {
    ========================================================= */
 // Šetříme bezplatný limit databáze: „jsem online“ jednou za 3 min, online = posledních 7 min.
 const ONLINE_MS = 7 * 60000;
+const IDLE_MS = 2 * 3600000; // „nečinný“: byl tu v posledních 2 h
 const HEARTBEAT_MS = 3 * 60000;
 let presenceTick = null, heartbeatT = null;
 const isOnline = uid => Date.now() - (state.presence.get(uid) || 0) < ONLINE_MS;
+// Tři stavy – bez „neviditelného“ režimu: Zaplout je o tom, aby se lidi potkávali.
+function statusOf(uid) {
+  const at = Math.max(state.presence.get(uid) || 0, profileOf(uid).lastSeen || 0);
+  const d = Date.now() - at;
+  if (at && d < ONLINE_MS) return { key: 'online', label: 'online', dot: '🟢' };
+  if (at && d < IDLE_MS) return { key: 'idle', label: `nečinný · ${agoShort(at)}`, dot: '🟡' };
+  return { key: 'offline', label: at ? `offline · ${agoShort(at)}` : 'offline', dot: '⚪' };
+}
+const statusDot = uid => `<i class="st-dot st-dot--${statusOf(uid).key}" title="${esc(statusOf(uid).label)}"></i>`;
+
+/* ---------- „Jsem tady“: dobrovolný check-in v hospodě ----------
+   Vidí ho jen přátelé (seznam v audience), vyprší sám po 3 h a dá se kdykoli zrušit.
+   Nikdy se neposílá GPS – jen která hospoda. Poloha slouží jen v telefonu k nabídce nejbližší hospody. */
+const CHECKIN_TTL = 3 * 3600000;
+function checkinOf(uid) {
+  const c = state.checkins?.get(uid);
+  return c && Date.now() - c.at < CHECKIN_TTL && pubById(c.pubId) ? c : null;
+}
+const friendsHere = pubId => [...(state.checkins?.values() || [])].filter(c => c.pubId === pubId && c.id !== state.user?.uid && checkinOf(c.id));
+async function checkIn(pubId) {
+  if (needAccount('people')) return;
+  const me = state.user.uid, p = pubById(pubId);
+  const audience = [...friendIds()].slice(0, 300);
+  if (!audience.length) { toast('Zatím nemáš přátele – přidej si někoho z party a pak uvidí, kde jsi.'); return; }
+  await store.setCheckin(me, { pubId, at: Date.now(), audience });
+  haptic([8, 40, 8]);
+  toast(`📍 Přátelé vidí, že jsi v ${p?.name || 'hospodě'}. Samo se to zruší za 3 h.`);
+}
+async function checkOut() {
+  await store.clearCheckin(state.user.uid);
+  toast('Zrušeno – přátelé už nevidí, kde jsi.');
+}
+function checkinHtml(p) {
+  if (isGuest() || !state.user) return '';
+  const me = state.user.uid, mine = checkinOf(me);
+  const here = friendsHere(p.id);
+  const near = state.pos && distance(state.pos, p) < 150;
+  const hereNow = mine?.pubId === p.id;
+  return `<section class="here${hereNow ? ' is-here' : ''}">
+    ${here.length ? `<div class="here__who">${here.slice(0, 5).map(c => `<button data-profile="${esc(c.id)}" title="${esc(nameOf(c.id))}">${avatarHtml(c.id, 'avatar--sm')}</button>`).join('')}
+      <span><b>Teď tu ${here.length === 1 ? 'je' : 'jsou'} ${esc(here.map(c => nameOf(c.id)).slice(0, 3).join(', '))}${here.length > 3 ? ` a další` : ''}</b><small>dali vědět ${agoShort(Math.max(...here.map(c => c.at)))}</small></span></div>` : ''}
+    ${hereNow
+      ? `<div class="here__me"><span>📍 <b>Přátelé vidí, že jsi tady</b><small>zruší se samo ${new Date(mine.at + CHECKIN_TTL).toLocaleTimeString('cs', { hour: '2-digit', minute: '2-digit' })}</small></span><button class="btn btn--sm btn--ghost" data-act="checkout">Odejít</button></div>`
+      : `<button class="here__btn${near ? ' is-near' : ''}" data-act="checkin">📍 ${near ? 'Jsi tady? Dej vědět přátelům' : 'Jsem tady – dát vědět přátelům'}<small>Uvidí jen přátelé, žádná poloha, zruší se samo za 3 h</small></button>`}
+  </section>`;
+}
+/* ---------- Upozornění na novou akci ----------
+   V appce: karta nahoře s „Přidám se“ a „Do kalendáře“. Když je appka otevřená na pozadí
+   a člověk povolil upozornění, přijde i systémové upozornění. (Když je appka úplně zavřená,
+   upozornění neumíme – na to by byl potřeba placený server.) */
+function showEventAlert(e, more = 0) {
+  const T = EVENT_TYPES[e.type] || EVENT_TYPES.other;
+  const p = pubById(e.pubId);
+  const me = state.user.uid;
+  const inv = e.invited?.includes(me);
+  let box = $('#evalert');
+  if (!box) { box = document.createElement('aside'); box.id = 'evalert'; box.className = 'evalert'; box.setAttribute('role', 'status'); document.body.append(box); }
+  state.eventAlert = e.id;
+  box.innerHTML = `<button class="evalert__x" data-eva="x" aria-label="Zavřít">✕</button>
+    <div class="evalert__body"><span class="evalert__icon">${T.icon}</span>
+      <div><small>${inv ? `📨 ${esc(nameOf(e.by))} tě zve` : `Nová akce od ${esc(nameOf(e.by))}`}${more ? ` · +${more} další` : ''}</small>
+      <b>${esc(e.title || T.label)}</b>
+      <span>${esc(fmtWhen(e.at))} · ${esc(p?.name || '')}${e.spots ? ` · hledají ${Math.max(0, e.spots - e.going.length)}` : ''}</span></div></div>
+    <div class="evalert__acts">
+      <button class="btn btn--sm" data-eva="join">Přidám se</button>
+      <button class="btn btn--sm btn--ghost" data-eva="cal">📆 Do kalendáře</button>
+      <button class="linkbtn" data-eva="open">Detail</button>
+    </div>`;
+  box.classList.remove('out');
+  clearTimeout(state.eventAlertT);
+  state.eventAlertT = setTimeout(hideEventAlert, 20000);
+}
+function hideEventAlert() {
+  const box = $('#evalert');
+  state.eventAlert = null;
+  if (box) { box.classList.add('out'); setTimeout(() => box.remove(), 250); }
+}
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-eva]');
+  if (!b) return;
+  const e = (state.events || []).find(x => x.id === state.eventAlert);
+  const a = b.dataset.eva;
+  if (a === 'x' || !e) return hideEventAlert();
+  if (a === 'join') { await store.joinEvent(e.id, state.user.uid, true); toast('Jsi tam. Na zdraví! 🍻'); haptic([10, 40, 10]); }
+  if (a === 'cal') { addToCalendar(e); return; }
+  if (a === 'open') openSocial('events');
+  hideEventAlert();
+});
+function systemNotify(e) {
+  if (document.visibilityState === 'visible' || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const T = EVENT_TYPES[e.type] || EVENT_TYPES.other;
+  try {
+    const n = new Notification(`${T.icon} ${e.title || T.label}`, {
+      body: `${nameOf(e.by)} · ${fmtWhen(e.at)} · ${pubById(e.pubId)?.name || ''}`,
+      icon: 'icon-192.png', tag: 'zaplout-event-' + e.id,
+    });
+    n.onclick = () => { focus(); openSocial('events'); n.close(); };
+  } catch { /* některé prohlížeče chtějí jen přes service worker */ }
+}
+async function askNotifications() {
+  if (!('Notification' in window)) { toast('Tenhle prohlížeč upozornění neumí.'); return; }
+  const r = await Notification.requestPermission();
+  toast(r === 'granted' ? '🔔 Upozornění zapnutá – dáme vědět, když někdo svolá partu.' : 'Upozornění zůstávají vypnutá. Zapneš je v nastavení prohlížeče.');
+  renderSocial(true);
+}
+
+// Výběr hospody pro „Jsem v hospodě“ (z Party): nejbližší podle polohy v telefonu nebo středu mapy.
+function openCheckinPicker() {
+  if (needAccount('people')) return;
+  const ref = refPoint();
+  const list = [...(state.pubs || [])].map(p => ({ ...p, _d: distance(ref, p) })).sort((a, b) => a._d - b._d).slice(0, 6);
+  setPage('checkin', () => openCheckinPicker());
+  $('#pageBody').innerHTML = `<div class="picker">
+    <h2 class="h-title">📍 Kde jsi?</h2>
+    <p class="muted">Vyber hospodu – přátelé uvidí jen ji, ne tvou polohu. Za 3 h se to samo zruší.</p>
+    ${list.map(p => `<button class="picker__pub" data-checkin="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(p.type)}${state.pos ? ' · ' + fmtDist(p._d) : ''}</small></button>`).join('')}
+    <p class="fine">Hospoda tu není? Najdi ji na mapě a v detailu dej „Jsem tady“.</p>
+  </div>`;
+  openModal('page');
+}
 function onlineCount() {
   let n = 0;
   for (const [uid, at] of state.presence) if (Date.now() - at < ONLINE_MS && !isBannedUid(uid)) n++;
@@ -2862,7 +3210,7 @@ function openSocial(tab) {
   renderSocial();
   openModal('page');
   $('#pageBody').scrollTop = 0;
-  if (state.socialTab === 'activity') loadGlobalStats().then(() => { if (state.page === 'social') renderSocial(true); });
+  if (state.socialTab === 'activity' || state.socialTab === 'friends') loadGlobalStats().then(() => { if (state.page === 'social') renderSocial(true); });
 }
 function renderSocial(keep) {
   const tab = state.socialTab;
@@ -2890,23 +3238,47 @@ function friendsTabHtml() {
   const { all, online, fr } = socialPeople();
   const inc = incomingRequests();
   const row = (u, extra) => `<div class="friend">
-      <button class="friend__who" data-profile="${esc(u)}"><span class="av-wrap">${avatarHtml(u, 'avatar--sm')}${isOnline(u) ? '<i class="online-dot"></i>' : ''}</span><span><b>${esc(nameOf(u))}</b>${extra ? `<small class="muted">${extra}</small>` : ''}</span></button>
+      <button class="friend__who" data-profile="${esc(u)}"><span class="av-wrap">${avatarHtml(u, 'avatar--sm')}${statusDot(u)}</span><span><b>${esc(nameOf(u))}</b>${extra ? `<small class="muted">${extra}</small>` : ''}</span></button>
       <div class="friend__acts">${friendButtons(u)}</div>
     </div>`;
-  const seen = u => isOnline(u) ? '🟢 online' : profileOf(u).lastSeen ? 'aktivní ' + agoShort(profileOf(u).lastSeen) : rankFor(statsFor(u).points).name;
-  const friends = [...fr].sort((a, b) => (isOnline(b) - isOnline(a)) || (profileOf(b).lastSeen || 0) - (profileOf(a).lastSeen || 0));
+  const seen = u => {
+    const c = fr.has(u) && checkinOf(u);
+    return c ? `📍 ${esc(pubById(c.pubId).name)} · ${agoShort(c.at)}` : `${statusOf(u).dot} ${statusOf(u).label}`;
+  };
+  const rank = { online: 0, idle: 1, offline: 2 };
+  const friends = [...fr].sort((a, b) => (!!checkinOf(b) - !!checkinOf(a)) || rank[statusOf(a).key] - rank[statusOf(b).key] || (profileOf(b).lastSeen || 0) - (profileOf(a).lastSeen || 0));
   const others = all.filter(u => !fr.has(u) && friendRel(u) === 'none');
+  const out = [...fr].map(u => ({ u, c: checkinOf(u) })).filter(x => x.c).sort((a, b) => b.c.at - a.c.at);
+  const mine = checkinOf(state.user.uid);
+  const notifyOff = 'Notification' in window && Notification.permission === 'default';
   return `
     ${inc.length ? `<section class="friend-req"><span class="label">Žádosti o přátelství</span>${inc.map(f => row(f.from, agoShort(f.at))).join('')}</section>` : ''}
-    <section class="section section--tight">
-      <div class="section__head"><span class="label">Teď online</span><span class="muted">${online.length}</span></div>
-      ${online.length ? `<div class="online-strip">${online.slice(0, 12).map(u => `<button class="online-strip__item" data-profile="${esc(u)}"><span class="av-wrap">${avatarHtml(u)}<i class="online-dot"></i></span><small>${esc(nameOf(u))}</small></button>`).join('')}</div>`
-        : '<p class="fine">Nikdo zrovna nezaplouvá. Pozvi chábry! <button class="linkbtn" data-go="invite">Pozvat</button></p>'}
+    <section class="section section--tight whereis">
+      <div class="section__head"><span class="label">Kdo kde je</span><span class="muted">${out.length ? `${out.length} venku` : ''}${online.length ? `${out.length ? ' · ' : ''}${online.length} online` : ''}</span></div>
+      ${mine ? `<div class="whereis__me">📍 Přátelé vidí, že jsi v <button class="linkbtn" data-gopub="${esc(mine.pubId)}">${esc(pubById(mine.pubId).name)}</button><button class="btn btn--sm btn--ghost" data-checkout>Odejít</button></div>` : ''}
+      ${out.map(({ u, c }) => `<button class="whereis__row" data-gopub="${esc(c.pubId)}">
+          <span class="av-wrap">${avatarHtml(u, 'avatar--sm')}${statusDot(u)}</span>
+          <span><span><b>${esc(nameOf(u))}</b> je v <b>${esc(pubById(c.pubId).name)}</b></span><small>${agoShort(c.at)}${state.pos ? ' · ' + fmtDist(distance(state.pos, pubById(c.pubId))) + ' od tebe' : ''}</small></span><i>›</i>
+        </button>`).join('')}
+      ${online.length ? `<div class="online-strip">${online.slice(0, 12).map(u => `<button class="online-strip__item" data-profile="${esc(u)}"><span class="av-wrap">${avatarHtml(u)}${statusDot(u)}</span><small>${esc(nameOf(u))}</small></button>`).join('')}</div>` : ''}
+      ${!out.length && !mine ? `<div class="whereis__empty">
+          <b>${online.length ? 'Někdo je online, ale nikdo zatím nedal vědět, kde je.' : 'Teď nikdo nedal vědět, kde je.'}</b>
+          <small>Buď první – ať se dneska potkáte naživo, ne jen tady.</small>
+          <div class="whereis__acts"><button class="btn btn--sm" data-checkpick>📍 Jsem v hospodě</button><button class="btn btn--sm btn--ghost" data-evnew>📅 Svolat partu</button></div>
+        </div>` : mine ? '' : `<div class="whereis__acts"><button class="btn btn--sm btn--ghost" data-checkpick>📍 Jsem v hospodě</button></div>`}
+      ${notifyOff ? `<button class="notify-ask" data-notify>🔔 Zapnout upozornění na akce party</button>` : ''}
     </section>
     <section class="section section--tight">
       <div class="section__head"><span class="label">Přátelé</span><span class="muted">${fr.size}</span></div>
       ${friends.length ? friends.map(u => row(u, seen(u))).join('') : '<p class="fine">Zatím nikoho. Přidej si partu níž.</p>'}
     </section>
+    ${(() => {
+      const sug = suggestPeople(3);
+      return sug.length ? `<section class="section section--tight">
+        <div class="section__head"><span class="label">🤝 Mohli byste si sednout</span><span class="muted">podle piv a hospod</span></div>
+        ${sug.map(({ u, c }) => row(u, esc(c.items[0]))).join('')}
+      </section>` : '';
+    })()}
     ${others.length ? `<section class="section section--tight">
       <div class="section__head"><span class="label">Další z party</span><span class="muted">${others.length}</span></div>
       ${others.slice(0, 30).map(u => row(u, seen(u))).join('')}
@@ -2945,6 +3317,15 @@ function autoGrow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.
 function openChats() { openSocial('chats'); }
 function renderChats() {
   const me = state.user.uid;
+  if (!canChat()) {
+    const box = state.page === 'social' ? $('#socialInner') : $('#pageBody');
+    box.innerHTML = `<div class="nochat">
+      <span>💬</span><b>Zprávy jsou pro Chábry</b>
+      <p>Psát si můžou ti, které správce party označil jako Chábry. Jako štamgast můžeš <b>svolávat akce</b>, přidávat se k nim a psát do komentářů u akcí – tam se domluvíte taky.</p>
+      <button class="btn btn--sm" data-evnew>📅 Svolat partu</button>
+    </div>`;
+    return;
+  }
   const ids = [...friendIds()].sort((a, b) => (chatOf(b)?.lastAt || 0) - (chatOf(a)?.lastAt || 0));
   const unread = new Set(unreadChats().map(c => c.id));
   const inSocial = state.page === 'social';
@@ -2968,6 +3349,8 @@ function renderChats() {
 
 function openChat(uid) {
   if (!friendIds().has(uid)) { toast('Psát si můžou jen přátelé.'); return; }
+  if (!canChat()) { toast('Zprávy jsou pro Chábry. Domluvit se můžete v komentářích u akcí.'); return; }
+  if (!isChabr(uid)) { toast(`${nameOf(uid)} zatím není Chábr, takže zprávy psát nemůže. Svolej akci a domluvte se v komentářích.`); return; }
   closeProfileMenu();
   if (state.chatWith !== uid) leaveChat();
   setPage('chat', () => openChat(uid));
@@ -3561,6 +3944,14 @@ function renderAdmin() {
     body = `<div class="stack">
       <button class="btn btn--ghost" data-admin="check">Zkontrolovat polohy hospod (OpenStreetMap)</button>
       <button class="btn btn--ghost" data-admin="webprices">🌐 Doplnit ceny z webů hospod (neověřené)</button>
+      <details class="modbox">
+        <summary>🛡️ Hlídání komentářů <span class="muted">(${blockWords().length} výrazů)</span></summary>
+        <p class="fine">Komentáře s těmito výrazy se neodešlou (hlídá to appka i databáze). Jeden výraz na řádek. <b>slovo</b> = celé slovo, <b>slovo*</b> = všechno, co tak začíná, víc slov = fráze. Běžné nadávky jako „vole“ sem nepatří.</p>
+        <textarea class="input" id="modWords" rows="8">${esc(blockWords().join('\n'))}</textarea>
+        <label class="field" style="margin-top:8px"><span class="label">Vyzkoušet</span><input class="input" id="modTest" placeholder="Napiš komentář a uvidíš, jestli projde"></label>
+        <p class="fine" id="modTestOut"></p>
+        <button class="btn btn--sm" data-admin="modsave">Uložit seznam</button>
+      </details>
       <button class="btn btn--ghost" data-admin="quizfill">🧠 Doplnit Hospodský kvíz u známých hospod (${(state.pubs || []).filter(p => !quizOf(p) && KNOWN_QUIZ.some(k => k.match.test(p.name))).length})</button>
       <a class="btn btn--ghost" href="import.html">Stránka pro import hospod</a>
       <p class="fine">Přihlásit se může kdokoli s Google účtem. Nové lidi najdeš v Lidé → Ke schválení: Chábra necháš, ostatní vyhodíš. Vyhozený už nic nepřidá, neohodnotí ani nenapíše (hlídá to databáze).</p>
@@ -3630,6 +4021,12 @@ async function adminAction(btn) {
       await store.deletePub(id);
     }
     if (act === 'check') { closeModal('page'); checkPositions(); return; }
+    if (act === 'modsave') {
+      const words = [...new Set($('#modWords').value.split(/\n|,/).map(w => w.trim().toLowerCase()).filter(Boolean))].slice(0, 300);
+      await store.saveModeration({ words, re: moderationRegex(words), at: Date.now() });
+      toast(`Uloženo: ${words.length} hlídaných výrazů.`);
+      return;
+    }
     if (act === 'webprices') {
       // Ceny z oficiálních webů hospod (web-prices.json). Jen doplní piva, která v hospodě chybí;
       // co zadala parta, se nepřepisuje. Vše se značkou „neověřeno“ a odkazem na zdroj.
@@ -3754,7 +4151,7 @@ function confirmDialog(text, okLabel = 'Smazat', { sub = '', tone = 'danger', ca
    ========================================================= */
 function bindPages() {
   const page = $('#page');
-  page.addEventListener('click', e => {
+  page.addEventListener('click', async e => {
     const t = e.target;
     const prof = t.closest('[data-profile]');
     if (prof) { openProfilePage(prof.dataset.profile); return; }
@@ -3770,6 +4167,13 @@ function bindPages() {
     if (fb) { friendAction(fb); return; }
     if (t.closest('[data-myb]')) { openMyBeers(); return; }
     if (t.closest('[data-noprice]')) { closeModal('page'); state.filters.noprice = true; filtersChanged(); if (!isDesktop()) setSnap('half'); return; }
+    const ci = t.closest('[data-checkin]');
+    if (ci) { await checkIn(ci.dataset.checkin); closeModal('page'); return; }
+    if (t.closest('[data-checkpick]')) { openCheckinPicker(); return; }
+    if (t.closest('[data-checkout]')) { await checkOut(); renderSocial(true); return; }
+    if (t.closest('[data-notify]')) { askNotifications(); return; }
+    const goPub = t.closest('[data-gopub]');
+    if (goPub) { closeModal('page'); openDetail(goPub.dataset.gopub); return; }
     const pfb = t.closest('[data-pf]');
     if (pfb) { state.peopleFilter = pfb.dataset.pf; state.adminTab = 'people'; renderAdmin(); return; }
     const srt = t.closest('[data-psort], [data-bsort]');
@@ -3810,7 +4214,18 @@ function bindPages() {
     if (e.target.id === 'profEdit') saveProfilePage(e);
     if (e.target.id === 'chatForm') { e.preventDefault(); const i = e.target.msg; sendChat(i.value); i.value = ''; i.focus(); autoGrow(i); }
   });
-  page.addEventListener('input', e => { if (e.target.name === 'msg') autoGrow(e.target); });
+  page.addEventListener('input', e => {
+    if (e.target.name === 'msg') autoGrow(e.target);
+    if (e.target.id === 'modTest' || e.target.id === 'modWords') {
+      // Živý test moderace podle toho, co je zrovna napsané v seznamu (i neuložené).
+      const words = $('#modWords').value.split(/\n|,/).map(w => w.trim().toLowerCase()).filter(Boolean);
+      const saved = state.moderation;
+      state.moderation = { words };
+      const hit = $('#modTest').value.trim() ? badComment($('#modTest').value) : null;
+      state.moderation = saved;
+      $('#modTestOut').textContent = !$('#modTest').value.trim() ? '' : hit ? `🚫 Neprojde (zachytí „${hit}“)` : '✅ Projde';
+    }
+  });
   page.addEventListener('keydown', e => {
     if (e.target.name === 'msg' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && canHover()) { e.preventDefault(); e.target.form.requestSubmit(); }
   });
@@ -4070,6 +4485,8 @@ function bindUi() {
       openEventEditor(e.target.closest('.insp') ? state.inspectId : state.openId, a.dataset.act === 'quizteam' ? 'quiz' : null);
       return;
     }
+    if (a.dataset.act === 'checkin') { checkIn(e.target.closest('.insp') ? state.inspectId : state.openId); return; }
+    if (a.dataset.act === 'checkout') { checkOut(); return; }
     if (isGuest() && ['verify', 'edit', 'move', 'delete', 'send'].includes(a.dataset.act)) { needAccount(a.dataset.act === 'send' ? 'people' : 'edit'); return; }
     const inPreview = !!e.target.closest('.insp');
     const p = pubById(inPreview ? state.inspectId : state.openId);
