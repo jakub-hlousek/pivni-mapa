@@ -1082,14 +1082,18 @@ function renderList(list) {
     el.innerHTML = '<div class="empty"><strong>Mapa je zatím prázdná</strong>Přidej první hospodu, kterou parta zná.</div>';
     return;
   }
+  // Při filtru Kvízy: odkaz na celý rozpis – kvízové hospody, které nemáte, si parta přidá sama
+  // a robot k nim kvíz doplní automaticky.
+  const quizMore = state.filters.quiz ? `<a class="quizmore" href="https://www.hospodskykviz.cz/hospody" target="_blank" rel="noopener">
+      <span>🧠</span><span><b>Další kvízové hospody na hospodskykviz.cz ↗</b><small>Chodíte jinam? Přidej hospodu na mapu a kvíz se k ní do druhého dne doplní sám.</small></span></a>` : '';
   if (!n) {
-    el.innerHTML = '<div class="empty"><strong>Nic takového</strong>Zkus jiné hledání nebo vypni filtry.</div>';
+    el.innerHTML = '<div class="empty"><strong>Nic takového</strong>Zkus jiné hledání nebo vypni filtry.</div>' + quizMore;
     return;
   }
   // Animovat jen při první várce, ne při každém pohnutí mapou.
   const animate = !renderList.done;
   renderList.done = true;
-  el.innerHTML = list.slice(0, 80).map((p, i) => cardHtml(p, animate ? i : -1)).join('');
+  el.innerHTML = list.slice(0, 80).map((p, i) => cardHtml(p, animate ? i : -1)).join('') + quizMore;
 }
 
 function cardHtml(p, i) {
