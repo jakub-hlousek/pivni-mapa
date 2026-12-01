@@ -1348,7 +1348,7 @@ async function sendComment(eventId, text) {
   text = String(text || '').trim().slice(0, 300);
   if (!text) return false;
   const bad = badComment(text);
-  if (bad) { toast('Tohle tu nepíšeme. Rasismus, nacismus a výhrůžky v Zaploutu nemají místo. 🚫'); haptic([20, 40, 20]); return false; }
+  if (bad) { toast('Tohle tu nepíšeme. Rasismus, nacismus a výhrůžky v aplikaci Zaplout nemají místo. 🚫'); haptic([20, 40, 20]); return false; }
   try {
     await store.addComment(eventId, { by: state.user.uid, text, at: Date.now() });
     return true;
@@ -3848,7 +3848,7 @@ function openLegal() {
     <h2 class="h-title">Autorská práva a zdroje</h2>
     <section>
       <h3>© 2026 truffyx (Jakub Hloušek)</h3>
-      <p><b>👑 Majitel a autor nápadu: truffyx (Jakub Hloušek)</b> – jediný vlastník Zaploutu.</p>
+      <p><b>👑 Majitel a autor nápadu: truffyx (Jakub Hloušek)</b> – jediný vlastník aplikace Zaplout.</p>
       <p>Kód, design, logo „zaplout“ a texty aplikace jsou autorským dílem truffyx. Autorské právo vzniká samo okamžikem vytvoření díla, bez registrace (autorský zákon č.&nbsp;121/2000&nbsp;Sb.). Kód je na GitHubu veřejně k nahlédnutí, ale <b>není volně k použití</b> – kopírovat, upravovat nebo provozovat kopii jde jen se souhlasem autora.</p>
       <p><a href="https://github.com/jakub-hlousek/pivni-mapa/blob/main/LICENSE" target="_blank" rel="noopener">Celé licenční podmínky (LICENSE) ↗</a></p>
       <p class="fine">Název „Zaplout“ není registrovaná ochranná známka.</p>
