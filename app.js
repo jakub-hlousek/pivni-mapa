@@ -2334,8 +2334,8 @@ function openEditor(pub, pos, { noPin = false } = {}) {
       <label class="field"><span class="label">Název</span><input class="input" name="name" required maxlength="60" placeholder="U Beránka" value="${esc(p.name)}" autocomplete="off"></label>
       ${pub ? '' : `<div class="suggest" id="suggest" aria-live="polite">${noPin ? '<div class="suggest__hint">Napiš název a najdu ho na mapě – nemusíš nic klikat.</div>' : ''}</div><p class="pin-info" id="pinInfo" hidden></p>
       ${noPin ? `<div class="place-alt">
-        <label class="field" style="margin:0"><span class="label">Nebo napiš adresu / vlož odkaz z Google Map</span>
-          <textarea class="input input--auto" id="gmapsLink" rows="1" placeholder="Nerudova 2, Ústí nad Labem" autocomplete="street-address" enterkeyhint="search"></textarea></label>
+        <label class="field" style="margin:0"><span class="label">Nebo vlož web hospody, adresu či odkaz z Google Map</span>
+          <textarea class="input input--auto" id="gmapsLink" rows="1" placeholder="ukocoura.cz nebo Nerudova 2, Ústí n. L." autocomplete="off" enterkeyhint="search"></textarea></label>
         <button type="button" class="linkbtn" id="placeManual">📍 Raději ji umístím ručně na mapě</button>
       </div>` : ''}`}
       <div class="warn" id="dupWarn" hidden></div>
@@ -2479,6 +2479,63 @@ async function geocodeAddress(text) {
     exact: !!pr.housenumber || !['city', 'town', 'village', 'county', 'state', 'country', 'postcode'].includes(pr.osm_value),
   };
 }
+// Web hospody → najdeme ji v OpenStreetMap podle uvedeného webu a vyplníme, co tam je:
+// název, typ, poloha, zahrádka, jídlo, kouření, šipky a piva od pivovaru. Ceny zůstávají na skvadře.
+async function useWebsite(url, warn) {
+  const ed = state.editing;
+  const info = $('#pinInfo');
+  const f = $('#editForm');
+  let host;
+  try { host = new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch { warn('Tenhle odkaz nějak nečtu.'); return; }
+  if (/(facebook|instagram|tiktok|google|goo\.gl|seznam|mapy\.cz|tripadvisor|restu\.cz)\b/.test(host)) {
+    warn('Z odkazu na Facebook, Instagram nebo katalog hospodu nevyčtu. Vlož její vlastní web, adresu, nebo ji umísti ručně.');
+    return;
+  }
+  info.hidden = false;
+  info.innerHTML = `<span class="pin-info__dot"></span>Hledám hospodu podle webu ${esc(host)}…`;
+  const re = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const q = `[out:json][timeout:25];(nwr["website"~"${re}",i](47.7,12.0,51.1,22.6);nwr["contact:website"~"${re}",i](47.7,12.0,51.1,22.6););out center tags 5;`;
+  let el;
+  try {
+    const res = await fetch(OVERPASS, { method: 'POST', body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout?.(30000) });
+    if (!res.ok) throw new Error('overpass ' + res.status);
+    const list = (await res.json()).elements || [];
+    el = list.find(x => x.tags?.amenity && OSM_TYPES[x.tags.amenity]) || list.find(x => x.tags?.name);
+  } catch { warn('Hledání podle webu teď nejde. Zkus to za chvíli, napiš adresu, nebo ji umísti ručně.'); return; }
+  if (state.editing !== ed) return;
+  if (!el) { warn(`Hospodu s webem ${esc(host)} jsem v mapových datech nenašel. Napiš sem její adresu, třeba „Nerudova 2, Ústí nad Labem“.`); return; }
+  const t = el.tags || {};
+  const lat = el.lat ?? el.center?.lat, lng = el.lon ?? el.center?.lon;
+  const filled = [];
+  if (t.name && !f.name.value.trim()) { f.name.value = t.name.slice(0, 60); filled.push('název'); }
+  const type = OSM_TYPES[t.amenity];
+  if (type) { const r = f.querySelector(`[name="type"][value="${type}"]`); if (r) { r.checked = true; filled.push('typ'); } }
+  const tag = (name, on) => { const c = f.querySelector(`[name="tags"][value="${name}"]`); if (c && on) { c.checked = true; filled.push(name.toLowerCase()); } };
+  tag('Zahrádka', t.outdoor_seating === 'yes' || t.beer_garden === 'yes');
+  tag('Jídlo', t.food === 'yes' || !!t.cuisine || t.amenity === 'restaurant');
+  tag('Kuřácká', t.smoking === 'yes' || t.smoking === 'separated');
+  tag('Nekuřácká', t.smoking === 'no' || t.smoking === 'outside');
+  tag('Šipky', /darts/.test(t.sport || '') || t.darts === 'yes');
+  const beers = String(t.brewery || '').split(';').map(s => s.trim()).filter(s => s && !/^(various|yes|no)$/i.test(s)).slice(0, 6);
+  if (beers.length) {
+    const rows = $('#tapRows', f);
+    const empty = [...rows.querySelectorAll('[name="beer"]')].every(i => !i.value.trim());
+    if (empty) {
+      rows.innerHTML = '';
+      beers.forEach(b => rows.append(tapRow({ beer: b, size: 0.5, price: '' })));
+      filled.push('piva');
+    }
+  }
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    ed.lat = lat; ed.lng = lng; ed.located = true; ed.picked = null;
+    filled.push('poloha');
+  }
+  const addr = [[t['addr:street'] || t['addr:place'], t['addr:housenumber'] || t['addr:conscriptionnumber']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', ');
+  info.innerHTML = `<span class="pin-info__dot"></span>Podle webu ✓ ${esc(t.name || host)}${addr ? ' · ' + esc(addr) : ''}<br><small>Vyplnil jsem: ${esc(filled.join(', ') || 'nic navíc')}. Ceny doplň, ty na webech nebývají.</small>`;
+  $('#suggest').innerHTML = '';
+  checkDuplicate(f.name.value);
+  haptic(10);
+}
 async function useGmapsLink(value) {
   const ed = state.editing;
   const info = $('#pinInfo');
@@ -2486,6 +2543,7 @@ async function useGmapsLink(value) {
   if (!value.trim()) return;
   const f = $('#editForm');
   const warn = msg => { info.hidden = false; info.innerHTML = `<span class="pin-info__dot pin-info__dot--warn"></span>${msg}`; };
+  if (/^(www\.)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(value.trim())) value = 'https://' + value.trim(); // „ukocoura.cz“ bez https
   const hasUrl = /https?:\/\//i.test(value);
   const r = hasUrl ? parseGmapsLink(value.match(/https?:\/\/\S+/i)[0]) : null;
   // Sdílení z appky Google Map na mobilu dá „Název\nAdresa\nhttps://maps.app.goo.gl/…“ – krátký
@@ -2515,7 +2573,7 @@ async function useGmapsLink(value) {
     return;
   }
   info.hidden = false;
-  if (!r) { warn('Tohle nevypadá jako odkaz z Google Map. Můžeš sem napsat i obyčejnou adresu.'); return; }
+  if (!r) { await useWebsite(value.match(/https?:\/\/\S+/i)[0], warn); return; }
   if (r.name && !f.name.value.trim()) f.name.value = r.name;
   if (!Number.isFinite(r.lat)) { info.innerHTML = '<span class="pin-info__dot pin-info__dot--warn"></span>V odkazu chybí poloha. Zkus odkaz přímo na místo (s @ a čísly).'; return; }
   ed.lat = r.lat; ed.lng = r.lng; ed.located = true; ed.picked = null;
